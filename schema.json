@@ -1,0 +1,1496 @@
+{
+  "tables": {
+    "app_schema_migrations": [
+      {
+        "column": "migration_key",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "applied_at",
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "app_user_roles": [
+      {
+        "column": "email",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "role",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "is_active",
+        "type": "boolean",
+        "nullable": false,
+        "default": "true"
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "batches": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('batches_id_seq'::regclass)"
+      },
+      {
+        "column": "batch_number",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "variation_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "supplier_manufacturer",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "received_date",
+        "type": "date",
+        "nullable": false,
+        "default": "CURRENT_DATE"
+      },
+      {
+        "column": "dates_meta",
+        "type": "jsonb",
+        "nullable": true,
+        "default": "'{}'::jsonb"
+      },
+      {
+        "column": "on_hand_qty",
+        "type": "integer",
+        "nullable": false,
+        "default": "0"
+      },
+      {
+        "column": "cost_price",
+        "type": "numeric",
+        "nullable": false,
+        "default": "0.00"
+      },
+      {
+        "column": "mrp",
+        "type": "numeric",
+        "nullable": false,
+        "default": "0.00"
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "location_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "created_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "updated_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "brand_master": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('brand_master_id_seq'::regclass)"
+      },
+      {
+        "column": "brand_name",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "company_entity_name",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "vendor_contact_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "is_active",
+        "type": "boolean",
+        "nullable": true,
+        "default": "true"
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "category_master": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('category_master_id_seq'::regclass)"
+      },
+      {
+        "column": "category_name",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "tax_hsn_code",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "location_master": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('location_master_id_seq'::regclass)"
+      },
+      {
+        "column": "facility_name",
+        "type": "character varying",
+        "nullable": false,
+        "default": "'Main Warehouse'::character varying"
+      },
+      {
+        "column": "zone_aisle",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "shelf_bin",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "unique_location_code",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "parent_location_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "location_name",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      }
+    ],
+    "products": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('products_id_seq'::regclass)"
+      },
+      {
+        "column": "product_name",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "category_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "brand_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "subcategory_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "created_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "updated_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "sales_invoice_lines": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('sales_invoice_lines_id_seq'::regclass)"
+      },
+      {
+        "column": "invoice_id",
+        "type": "integer",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "line_number",
+        "type": "integer",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "barcode",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "product_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "variation_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "batch_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "product_name_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "brand_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "sku_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "specs_snapshot",
+        "type": "jsonb",
+        "nullable": false,
+        "default": "'{}'::jsonb"
+      },
+      {
+        "column": "batch_number_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "quantity",
+        "type": "integer",
+        "nullable": false,
+        "default": "1"
+      },
+      {
+        "column": "selling_price",
+        "type": "numeric",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "cost_price_snapshot",
+        "type": "numeric",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "mrp_snapshot",
+        "type": "numeric",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "returned_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "returned_quantity",
+        "type": "integer",
+        "nullable": false,
+        "default": "0"
+      }
+    ],
+    "sales_invoices": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('sales_invoices_id_seq'::regclass)"
+      },
+      {
+        "column": "invoice_number",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "total_amount",
+        "type": "numeric",
+        "nullable": false,
+        "default": "0.00"
+      },
+      {
+        "column": "status",
+        "type": "character varying",
+        "nullable": false,
+        "default": "'COMPLETED'::character varying"
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "created_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      }
+    ],
+    "serialized_barcodes": [
+      {
+        "column": "barcode",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "batch_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "variation_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "status",
+        "type": "character varying",
+        "nullable": false,
+        "default": "'In Stock'::character varying"
+      },
+      {
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "subcategory_master": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('subcategory_master_id_seq'::regclass)"
+      },
+      {
+        "column": "category_id",
+        "type": "integer",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "subcategory_name",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ],
+    "transactions": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('transactions_id_seq'::regclass)"
+      },
+      {
+        "column": "transaction_type",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "scanned_barcode",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "product_name_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "brand_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "sku_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "specs_snapshot",
+        "type": "jsonb",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "batch_number_snapshot",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "cost_price_snapshot",
+        "type": "numeric",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "mrp_snapshot",
+        "type": "numeric",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "product_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "variation_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "batch_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "invoice_line_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "selling_price_snapshot",
+        "type": "numeric",
+        "nullable": false,
+        "default": "0.00"
+      },
+      {
+        "column": "quantity",
+        "type": "integer",
+        "nullable": false,
+        "default": "1"
+      }
+    ],
+    "variations": [
+      {
+        "column": "id",
+        "type": "integer",
+        "nullable": false,
+        "default": "nextval('variations_id_seq'::regclass)"
+      },
+      {
+        "column": "product_id",
+        "type": "integer",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "sku",
+        "type": "character varying",
+        "nullable": false,
+        "default": null
+      },
+      {
+        "column": "specs",
+        "type": "jsonb",
+        "nullable": true,
+        "default": "'{}'::jsonb"
+      },
+      {
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      },
+      {
+        "column": "qr_code",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "selling_price",
+        "type": "numeric",
+        "nullable": false,
+        "default": "0.00"
+      },
+      {
+        "column": "created_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "updated_by_email",
+        "type": "character varying",
+        "nullable": true,
+        "default": null
+      },
+      {
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "default": "CURRENT_TIMESTAMP"
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "table_name": "app_schema_migrations",
+      "constraint_name": "app_schema_migrations_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (migration_key)"
+    },
+    {
+      "table_name": "app_schema_migrations",
+      "constraint_name": "app_schema_migrations_migration_key_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL migration_key"
+    },
+    {
+      "table_name": "app_schema_migrations",
+      "constraint_name": "app_schema_migrations_applied_at_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL applied_at"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_role_check",
+      "constraint_type": "CHECK",
+      "definition": "CHECK (((role)::text = ANY ((ARRAY['admin'::character varying, 'manager'::character varying])::text[])))"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_email_check",
+      "constraint_type": "CHECK",
+      "definition": "CHECK (((email)::text = lower(btrim((email)::text))))"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (email)"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_is_active_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL is_active"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_role_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL role"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_updated_at_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL updated_at"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_email_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL email"
+    },
+    {
+      "table_name": "app_user_roles",
+      "constraint_name": "app_user_roles_created_at_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_on_hand_qty_check",
+      "constraint_type": "CHECK",
+      "definition": "CHECK ((on_hand_qty >= 0))"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_location_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (location_id) REFERENCES location_master(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_variation_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (variation_id) REFERENCES variations(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_batch_number_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (batch_number)"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_batch_number_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL batch_number"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_supplier_manufacturer_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL supplier_manufacturer"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_received_date_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL received_date"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_on_hand_qty_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL on_hand_qty"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_cost_price_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL cost_price"
+    },
+    {
+      "table_name": "batches",
+      "constraint_name": "batches_mrp_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL mrp"
+    },
+    {
+      "table_name": "brand_master",
+      "constraint_name": "brand_master_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "brand_master",
+      "constraint_name": "brand_master_brand_name_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (brand_name)"
+    },
+    {
+      "table_name": "brand_master",
+      "constraint_name": "brand_master_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "brand_master",
+      "constraint_name": "brand_master_brand_name_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL brand_name"
+    },
+    {
+      "table_name": "category_master",
+      "constraint_name": "category_master_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "category_master",
+      "constraint_name": "category_master_category_name_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (category_name)"
+    },
+    {
+      "table_name": "category_master",
+      "constraint_name": "category_master_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "category_master",
+      "constraint_name": "category_master_category_name_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL category_name"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_parent_location_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (parent_location_id) REFERENCES location_master(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_unique_location_code_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (unique_location_code)"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_facility_name_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL facility_name"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_location_name_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL location_name"
+    },
+    {
+      "table_name": "location_master",
+      "constraint_name": "location_master_unique_location_code_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL unique_location_code"
+    },
+    {
+      "table_name": "products",
+      "constraint_name": "products_subcategory_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (subcategory_id) REFERENCES subcategory_master(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "products",
+      "constraint_name": "products_brand_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (brand_id) REFERENCES brand_master(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "products",
+      "constraint_name": "products_category_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (category_id) REFERENCES category_master(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "products",
+      "constraint_name": "products_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "products",
+      "constraint_name": "products_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "products",
+      "constraint_name": "products_product_name_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL product_name"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_quantity_positive_check",
+      "constraint_type": "CHECK",
+      "definition": "CHECK (((quantity > 0) AND (returned_quantity >= 0) AND (returned_quantity <= quantity)))"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_batch_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_product_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_invoice_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (invoice_id) REFERENCES sales_invoices(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_variation_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (variation_id) REFERENCES variations(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_invoice_id_line_number_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (invoice_id, line_number)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_selling_price_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL selling_price"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_returned_quantity_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL returned_quantity"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_invoice_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL invoice_id"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_line_number_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL line_number"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_barcode_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL barcode"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_product_name_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL product_name_snapshot"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_brand_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL brand_snapshot"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_sku_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL sku_snapshot"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_specs_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL specs_snapshot"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_batch_number_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL batch_number_snapshot"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_quantity_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL quantity"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_cost_price_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL cost_price_snapshot"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "constraint_name": "sales_invoice_lines_mrp_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL mrp_snapshot"
+    },
+    {
+      "table_name": "sales_invoices",
+      "constraint_name": "sales_invoices_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "sales_invoices",
+      "constraint_name": "sales_invoices_invoice_number_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (invoice_number)"
+    },
+    {
+      "table_name": "sales_invoices",
+      "constraint_name": "sales_invoices_status_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL status"
+    },
+    {
+      "table_name": "sales_invoices",
+      "constraint_name": "sales_invoices_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "sales_invoices",
+      "constraint_name": "sales_invoices_total_amount_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL total_amount"
+    },
+    {
+      "table_name": "serialized_barcodes",
+      "constraint_name": "serialized_barcodes_variation_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (variation_id) REFERENCES variations(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "serialized_barcodes",
+      "constraint_name": "serialized_barcodes_batch_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "serialized_barcodes",
+      "constraint_name": "serialized_barcodes_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (barcode)"
+    },
+    {
+      "table_name": "serialized_barcodes",
+      "constraint_name": "serialized_barcodes_status_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL status"
+    },
+    {
+      "table_name": "serialized_barcodes",
+      "constraint_name": "serialized_barcodes_barcode_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL barcode"
+    },
+    {
+      "table_name": "subcategory_master",
+      "constraint_name": "subcategory_master_category_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (category_id) REFERENCES category_master(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "subcategory_master",
+      "constraint_name": "subcategory_master_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "subcategory_master",
+      "constraint_name": "subcategory_master_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "subcategory_master",
+      "constraint_name": "subcategory_master_subcategory_name_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL subcategory_name"
+    },
+    {
+      "table_name": "subcategory_master",
+      "constraint_name": "subcategory_master_category_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL category_id"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_batch_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_variation_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (variation_id) REFERENCES variations(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_invoice_line_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (invoice_line_id) REFERENCES sales_invoice_lines(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_product_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_transaction_type_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL transaction_type"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_mrp_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL mrp_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_cost_price_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL cost_price_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_batch_number_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL batch_number_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_specs_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL specs_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_sku_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL sku_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_brand_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL brand_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_selling_price_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL selling_price_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_quantity_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL quantity"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_product_name_snapshot_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL product_name_snapshot"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_scanned_barcode_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL scanned_barcode"
+    },
+    {
+      "table_name": "transactions",
+      "constraint_name": "transactions_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "variations",
+      "constraint_name": "variations_product_id_fkey",
+      "constraint_type": "FOREIGN KEY",
+      "definition": "FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "variations",
+      "constraint_name": "variations_pkey",
+      "constraint_type": "PRIMARY KEY",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "variations",
+      "constraint_name": "variations_sku_key",
+      "constraint_type": "UNIQUE",
+      "definition": "UNIQUE (sku)"
+    },
+    {
+      "table_name": "variations",
+      "constraint_name": "variations_sku_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL sku"
+    },
+    {
+      "table_name": "variations",
+      "constraint_name": "variations_id_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "variations",
+      "constraint_name": "variations_selling_price_not_null",
+      "constraint_type": "n",
+      "definition": "NOT NULL selling_price"
+    }
+  ],
+  "indexes": [
+    {
+      "table_name": "app_schema_migrations",
+      "index_name": "app_schema_migrations_pkey",
+      "definition": "CREATE UNIQUE INDEX app_schema_migrations_pkey ON public.app_schema_migrations USING btree (migration_key)"
+    },
+    {
+      "table_name": "app_user_roles",
+      "index_name": "app_user_roles_pkey",
+      "definition": "CREATE UNIQUE INDEX app_user_roles_pkey ON public.app_user_roles USING btree (email)"
+    },
+    {
+      "table_name": "batches",
+      "index_name": "batches_batch_number_key",
+      "definition": "CREATE UNIQUE INDEX batches_batch_number_key ON public.batches USING btree (batch_number)"
+    },
+    {
+      "table_name": "batches",
+      "index_name": "batches_pkey",
+      "definition": "CREATE UNIQUE INDEX batches_pkey ON public.batches USING btree (id)"
+    },
+    {
+      "table_name": "batches",
+      "index_name": "idx_batches_location",
+      "definition": "CREATE INDEX idx_batches_location ON public.batches USING btree (location_id)"
+    },
+    {
+      "table_name": "batches",
+      "index_name": "idx_batches_number",
+      "definition": "CREATE INDEX idx_batches_number ON public.batches USING btree (batch_number)"
+    },
+    {
+      "table_name": "brand_master",
+      "index_name": "brand_master_brand_name_key",
+      "definition": "CREATE UNIQUE INDEX brand_master_brand_name_key ON public.brand_master USING btree (brand_name)"
+    },
+    {
+      "table_name": "brand_master",
+      "index_name": "brand_master_pkey",
+      "definition": "CREATE UNIQUE INDEX brand_master_pkey ON public.brand_master USING btree (id)"
+    },
+    {
+      "table_name": "brand_master",
+      "index_name": "idx_brand_master_name",
+      "definition": "CREATE UNIQUE INDEX idx_brand_master_name ON public.brand_master USING btree (lower((brand_name)::text))"
+    },
+    {
+      "table_name": "category_master",
+      "index_name": "category_master_category_name_key",
+      "definition": "CREATE UNIQUE INDEX category_master_category_name_key ON public.category_master USING btree (category_name)"
+    },
+    {
+      "table_name": "category_master",
+      "index_name": "category_master_pkey",
+      "definition": "CREATE UNIQUE INDEX category_master_pkey ON public.category_master USING btree (id)"
+    },
+    {
+      "table_name": "category_master",
+      "index_name": "idx_category_master_name",
+      "definition": "CREATE UNIQUE INDEX idx_category_master_name ON public.category_master USING btree (lower((category_name)::text))"
+    },
+    {
+      "table_name": "location_master",
+      "index_name": "idx_location_master_parent",
+      "definition": "CREATE INDEX idx_location_master_parent ON public.location_master USING btree (parent_location_id)"
+    },
+    {
+      "table_name": "location_master",
+      "index_name": "idx_location_master_parent_name",
+      "definition": "CREATE UNIQUE INDEX idx_location_master_parent_name ON public.location_master USING btree (COALESCE(parent_location_id, 0), lower((location_name)::text))"
+    },
+    {
+      "table_name": "location_master",
+      "index_name": "location_master_pkey",
+      "definition": "CREATE UNIQUE INDEX location_master_pkey ON public.location_master USING btree (id)"
+    },
+    {
+      "table_name": "location_master",
+      "index_name": "location_master_unique_location_code_key",
+      "definition": "CREATE UNIQUE INDEX location_master_unique_location_code_key ON public.location_master USING btree (unique_location_code)"
+    },
+    {
+      "table_name": "products",
+      "index_name": "idx_products_brand",
+      "definition": "CREATE INDEX idx_products_brand ON public.products USING btree (brand_id)"
+    },
+    {
+      "table_name": "products",
+      "index_name": "idx_products_category",
+      "definition": "CREATE INDEX idx_products_category ON public.products USING btree (category_id)"
+    },
+    {
+      "table_name": "products",
+      "index_name": "idx_products_subcategory",
+      "definition": "CREATE INDEX idx_products_subcategory ON public.products USING btree (subcategory_id)"
+    },
+    {
+      "table_name": "products",
+      "index_name": "products_pkey",
+      "definition": "CREATE UNIQUE INDEX products_pkey ON public.products USING btree (id)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "index_name": "idx_sales_invoice_lines_barcode",
+      "definition": "CREATE INDEX idx_sales_invoice_lines_barcode ON public.sales_invoice_lines USING btree (barcode)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "index_name": "idx_sales_invoice_lines_barcode_created",
+      "definition": "CREATE INDEX idx_sales_invoice_lines_barcode_created ON public.sales_invoice_lines USING btree (barcode, created_at DESC)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "index_name": "idx_sales_invoice_lines_invoice",
+      "definition": "CREATE INDEX idx_sales_invoice_lines_invoice ON public.sales_invoice_lines USING btree (invoice_id, line_number)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "index_name": "sales_invoice_lines_invoice_id_line_number_key",
+      "definition": "CREATE UNIQUE INDEX sales_invoice_lines_invoice_id_line_number_key ON public.sales_invoice_lines USING btree (invoice_id, line_number)"
+    },
+    {
+      "table_name": "sales_invoice_lines",
+      "index_name": "sales_invoice_lines_pkey",
+      "definition": "CREATE UNIQUE INDEX sales_invoice_lines_pkey ON public.sales_invoice_lines USING btree (id)"
+    },
+    {
+      "table_name": "sales_invoices",
+      "index_name": "idx_sales_invoices_creator",
+      "definition": "CREATE INDEX idx_sales_invoices_creator ON public.sales_invoices USING btree (created_by_email, id)"
+    },
+    {
+      "table_name": "sales_invoices",
+      "index_name": "sales_invoices_invoice_number_key",
+      "definition": "CREATE UNIQUE INDEX sales_invoices_invoice_number_key ON public.sales_invoices USING btree (invoice_number)"
+    },
+    {
+      "table_name": "sales_invoices",
+      "index_name": "sales_invoices_pkey",
+      "definition": "CREATE UNIQUE INDEX sales_invoices_pkey ON public.sales_invoices USING btree (id)"
+    },
+    {
+      "table_name": "serialized_barcodes",
+      "index_name": "serialized_barcodes_pkey",
+      "definition": "CREATE UNIQUE INDEX serialized_barcodes_pkey ON public.serialized_barcodes USING btree (barcode)"
+    },
+    {
+      "table_name": "subcategory_master",
+      "index_name": "idx_subcategory_master_category_name",
+      "definition": "CREATE UNIQUE INDEX idx_subcategory_master_category_name ON public.subcategory_master USING btree (category_id, lower((subcategory_name)::text))"
+    },
+    {
+      "table_name": "subcategory_master",
+      "index_name": "subcategory_master_pkey",
+      "definition": "CREATE UNIQUE INDEX subcategory_master_pkey ON public.subcategory_master USING btree (id)"
+    },
+    {
+      "table_name": "transactions",
+      "index_name": "idx_transactions_barcode",
+      "definition": "CREATE INDEX idx_transactions_barcode ON public.transactions USING btree (scanned_barcode)"
+    },
+    {
+      "table_name": "transactions",
+      "index_name": "idx_transactions_invoice_line",
+      "definition": "CREATE INDEX idx_transactions_invoice_line ON public.transactions USING btree (invoice_line_id)"
+    },
+    {
+      "table_name": "transactions",
+      "index_name": "transactions_pkey",
+      "definition": "CREATE UNIQUE INDEX transactions_pkey ON public.transactions USING btree (id)"
+    },
+    {
+      "table_name": "variations",
+      "index_name": "idx_variations_qr_code",
+      "definition": "CREATE UNIQUE INDEX idx_variations_qr_code ON public.variations USING btree (qr_code)"
+    },
+    {
+      "table_name": "variations",
+      "index_name": "idx_variations_sku",
+      "definition": "CREATE INDEX idx_variations_sku ON public.variations USING btree (sku)"
+    },
+    {
+      "table_name": "variations",
+      "index_name": "variations_pkey",
+      "definition": "CREATE UNIQUE INDEX variations_pkey ON public.variations USING btree (id)"
+    },
+    {
+      "table_name": "variations",
+      "index_name": "variations_sku_key",
+      "definition": "CREATE UNIQUE INDEX variations_sku_key ON public.variations USING btree (sku)"
+    }
+  ]
+}

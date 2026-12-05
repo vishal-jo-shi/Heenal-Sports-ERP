@@ -1,26 +1,128 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-light: #e0e7ff;
+  --color-success: #059669;
+  --color-success-hover: #047857;
+  --color-success-light: #d1fae5;
+  --color-bg-main: #f3f4f6;
+  --color-card: #ffffff;
+  --color-text-main: #111827;
+  --color-text-muted: #4b5563;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  max-width: 100%;
+  overflow-x: hidden;
+  background-color: var(--color-bg-main) !important;
+  color: var(--color-text-main) !important;
+}
+
+input, select, textarea {
+  color: #111827 !important;
+  background-color: #ffffff !important;
+  border-color: #d1d5db !important;
+}
+
+input::placeholder, textarea::placeholder {
+  color: #9ca3af !important;
+}
+
+button:not(.app-icon-button),
+button:not(.app-icon-button) * {
+  color: #ffffff !important;
+  background-color: var(--color-primary);
+}
+
+button.app-icon-button,
+button.app-icon-button * {
+  color: inherit !important;
+  background-color: transparent !important;
+}
+
+@page qr-sticker {
+  size: 50mm 25mm;
+  margin: 0;
+}
+
+.qr-sticker {
+  box-sizing: border-box;
+  width: 50mm;
+  height: 25mm;
+  max-width: 100%;
+  gap: 1.2mm;
+  overflow: hidden;
+  padding: 1.2mm;
+  page: qr-sticker;
+}
+
+.qr-sticker-copy {
+  max-height: 22.6mm;
+  overflow: hidden;
+  font-size: 6.5pt;
+  line-height: 1.1;
+}
+
+.qr-sticker-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 8pt;
+}
+
+.qr-sticker-number {
+  overflow: hidden;
+  font-size: 6pt;
+  letter-spacing: -0.15pt;
+}
+
+.qr-sticker-code {
+  width: 21mm;
+  height: 21mm;
+  flex: none;
+  object-fit: contain;
+}
+
+@media print {
+  body:has(.qr-print-overlay) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.qr-print-overlay) .qr-print-overlay,
+  body:has(.qr-print-overlay) .qr-print-overlay * {
+    visibility: visible !important;
+  }
+
+  .qr-print-overlay {
+    position: absolute !important;
+    inset: 0 !important;
+  }
+
+  .qr-print-controls {
+    display: none !important;
+  }
+
+  .qr-label {
+    break-after: page;
+    page-break-after: always;
+    border-radius: 0 !important;
+  }
+
+  .qr-label:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  body:has(.sales-bill-document) aside,
+  body:has(.sales-bill-document) header {
+    display: none !important;
+  }
 }
