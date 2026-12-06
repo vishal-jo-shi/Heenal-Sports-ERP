@@ -94,6 +94,116 @@ function QrBox({ data, size }: { data: string; size: number }) {
   return <canvas ref={ref} width={size} height={size} style={{ display: 'block' }} />;
 }
 
+function fontCss(family: LabelFontFamily) {
+  if (family === 'mono') return 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  if (family === 'serif') return 'Georgia, Cambria, "Times New Roman", Times, serif';
+  return 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+}
+
+function textStyleCss(st: LabelFieldStyle): React.CSSProperties {
+  return {
+    fontSize: `${st.fontSize}px`,
+    fontFamily: fontCss(st.fontFamily),
+    fontWeight: st.bold ? 700 : 400,
+    fontStyle: st.italic ? 'italic' : 'normal',
+    textDecoration: st.underline ? 'underline' : 'none',
+    lineHeight: 1.15,
+    whiteSpace: 'nowrap',
+    display: 'block',
+  };
+}
+
+function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFieldStyle): React.ReactNode {
+  switch (field) {
+    case 'product_name':
+      return <span style={textStyleCss(st)}>{item.productName}</span>;
+    case 'brand_name':
+      return <span style={textStyleCss(st)}>{item.brandName || '—'}</span>;
+    case 'sku':
+      return <span style={textStyleCss(st)}>{item.sku}</span>;
+    case 'starting_price':
+      return <span style={textStyleCss(st)}>Rs.{item.price ?? '—'}</span>;
+    case 'available_qty':
+      return <span style={textStyleCss(st)}>Qty:{item.qty ?? '—'}</span>;
+    case 'qr_code': {
+      const qrPx = st.qrSize || 80;
+      return (
+        <div className="flex flex-col items-center">
+          {item.qrData ? (
+            <QrBox data={item.qrData} size={qrPx} />
+          ) : (
+            <div style={{ width: qrPx, height: qrPx }} className="border border-dashed border-gray-300 bg-white" />
+          )}
+          <span style={{ ...textStyleCss(st), marginTop: '2px' }}>{item.qrData}</span>
+        </div>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Single source of truth for label elements. Used by BOTH the interactive
+ * designer canvas and the fixed LabelPreview so layout == preview == print.
+ */
+export function buildCanvasElements(
+  item: LabelDesignItem,
+  enabledFields: LabelFieldKey[],
+  styles?: LabelStyles
+): CanvasElement[] {
+  const elements: CanvasElement[] = [];
+  const visibleFields = LABEL_FIELD_ORDER.filter((f) => enabledFields.includes(f));
+
+  for (const field of visibleFields) {
+    if (field === 'specifications') continue;
+    const st = resolveFieldStyle(field, styles);
+    elements.push({
+      key: field,
+      label: FIELD_LABEL[field],
+      fallback: DEFAULT_POS[field],
+      style: st,
+      content: fieldContent(item, field, st),
+    });
+  }
+
+  if (enabledFields.includes('specifications')) {
+    if (item.specs && Object.keys(item.specs).length > 0) {
+      const enabled =
+        item.enabledSpecKeys && item.enabledSpecKeys.length > 0
+          ? item.enabledSpecKeys
+          : Object.keys(item.specs);
+      enabled.forEach((name, i) => {
+        if (item.specs?.[name] == null || item.specs?.[name] === '') return;
+        const key = specKey(name);
+        const st = resolveFieldStyle(key, styles);
+        elements.push({
+          key,
+          label: name,
+          fallback: specDefaultPos(i),
+          style: st,
+          content: (
+            <span style={textStyleCss(st)}>
+              {name}: {String(item.specs?.[name])}
+            </span>
+          ),
+        });
+      });
+    } else if (item.specsText) {
+      const st = resolveFieldStyle('specifications', styles);
+      elements.push({
+        key: 'specifications',
+        label: 'specifications',
+        fallback: DEFAULT_POS.specifications,
+        style: st,
+        content: <span style={textStyleCss(st)}>{item.specsText}</span>,
+      });
+    }
+  }
+
+  return elements;
+}
+
 interface CanvasElement {
   key: string;
   label: string;
@@ -181,105 +291,7 @@ export default function LabelDesigner({
     } catch {}
   }, [copies]);
 
-  const fontCss = (family: LabelFontFamily) => {
-    if (family === 'mono') return 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-    if (family === 'serif') return 'Georgia, Cambria, "Times New Roman", Times, serif';
-    return 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  };
-
-  const textStyleCss = (st: LabelFieldStyle): React.CSSProperties => ({
-    fontSize: `${st.fontSize}px`,
-    fontFamily: fontCss(st.fontFamily),
-    fontWeight: st.bold ? 700 : 400,
-    fontStyle: st.italic ? 'italic' : 'normal',
-    textDecoration: st.underline ? 'underline' : 'none',
-    lineHeight: 1.15,
-    whiteSpace: 'nowrap',
-    display: 'block',
-  });
-
-  // Build element list
-  const elements: CanvasElement[] = [];
-
-  const fieldContent = (field: LabelFieldKey, st: LabelFieldStyle): React.ReactNode => {
-    switch (field) {
-      case 'product_name':
-        return <span style={textStyleCss(st)}>{item.productName}</span>;
-      case 'brand_name':
-        return <span style={textStyleCss(st)}>{item.brandName || '—'}</span>;
-      case 'sku':
-        return <span style={textStyleCss(st)}>{item.sku}</span>;
-      case 'starting_price':
-        return <span style={textStyleCss(st)}>Rs.{item.price ?? '—'}</span>;
-      case 'available_qty':
-        return <span style={textStyleCss(st)}>Qty:{item.qty ?? '—'}</span>;
-      case 'qr_code': {
-        const qrPx = st.qrSize || 80;
-        return (
-          <div className="flex flex-col items-center">
-            {item.qrData ? (
-              <QrBox data={item.qrData} size={qrPx} />
-            ) : (
-              <div
-                style={{ width: qrPx, height: qrPx }}
-                className="border border-dashed border-gray-300 bg-white"
-              />
-            )}
-            <span style={{ ...textStyleCss(st), marginTop: '2px' }}>{item.qrData}</span>
-          </div>
-        );
-      }
-      default:
-        return null;
-    }
-  };
-
-  const visibleFields = LABEL_FIELD_ORDER.filter((f) => enabledFields.includes(f));
-  for (const field of visibleFields) {
-    if (field === 'specifications') continue;
-    const st = resolveFieldStyle(field, activeStyles);
-    elements.push({
-      key: field,
-      label: FIELD_LABEL[field],
-      fallback: DEFAULT_POS[field],
-      style: st,
-      content: fieldContent(field, st),
-    });
-  }
-
-  if (enabledFields.includes('specifications')) {
-    if (item.specs && Object.keys(item.specs).length > 0) {
-      const enabled =
-        item.enabledSpecKeys && item.enabledSpecKeys.length > 0
-          ? item.enabledSpecKeys
-          : Object.keys(item.specs);
-      enabled.forEach((name, i) => {
-        if (item.specs?.[name] == null || item.specs?.[name] === '') return;
-        const key = specKey(name);
-        const st = resolveFieldStyle(key, activeStyles);
-        elements.push({
-          key,
-          label: name,
-          fallback: specDefaultPos(i),
-          style: st,
-          content: (
-            <span style={textStyleCss(st)}>
-              {name}: {String(item.specs?.[name])}
-            </span>
-          ),
-        });
-      });
-    } else if (item.specsText) {
-      const st = resolveFieldStyle('specifications', activeStyles);
-      elements.push({
-        key: 'specifications',
-        label: 'specifications',
-        fallback: DEFAULT_POS.specifications,
-        style: st,
-        content: <span style={textStyleCss(st)}>{item.specsText}</span>,
-      });
-    }
-  }
+  const getPos = (el: CanvasElement) => positions[el.key] || el.fallback;
 
   // Keep selectedField valid if a checkbox is unchecked
   const activeKey =
