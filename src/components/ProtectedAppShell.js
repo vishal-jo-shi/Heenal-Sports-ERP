@@ -19,6 +19,7 @@ import {
   X
 } from "lucide-react";
 import LogoutButton from "@/components/LogoutButton";
+import PrinterMenuButton from "@/components/printer/PrinterMenuButton";
 import { UserRoleProvider } from "@/components/UserRoleContext";
 
 const adminNavigation = [
@@ -195,6 +196,20 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
         ) : null}
 
         <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 hidden items-center gap-3 border-b border-gray-200 bg-white px-4 py-2 lg:flex">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-black uppercase tracking-tight text-blue-600">
+                {navigation[0]?.links?.find((link) => link.href === pathname)?.name || "Heenal Sports"}
+              </div>
+              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                {role === "admin" ? "Administrator" : "Sales Manager"}
+              </div>
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <PrinterMenuButton />
+              <LogoutButton />
+            </div>
+          </header>
           <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-2 lg:hidden">
             <button
               type="button"
@@ -210,6 +225,12 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
               <div className="truncate text-sm font-black uppercase tracking-tight text-blue-600">Heenal Sports</div>
               <div className="truncate text-[10px] font-bold uppercase tracking-wider text-gray-400">
                 {role === "admin" ? "Administrator" : "Sales Manager"}
+              </div>
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <PrinterMenuButton />
+              <div className="hidden sm:block">
+                <LogoutButton />
               </div>
             </div>
           </header>

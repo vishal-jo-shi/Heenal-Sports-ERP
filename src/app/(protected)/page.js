@@ -4,6 +4,9 @@ import Link from 'next/link';
 import QrCodeImage from '@/components/QrCodeImage';
 import { useUserRole } from '@/components/UserRoleContext';
 import { TableSkeleton, PageHeaderSkeleton, FilterFormSkeleton, FilterBarSkeleton, CardSkeleton } from '@/components/Skeleton';
+import { usePrinter } from '@/lib/printer/PrinterContext';
+import { buildLabelTspl } from '@/lib/printer/tspl-label';
+import LabelDesigner from '@/components/printer/LabelDesigner';
 
 const emptyFilters = {
   search: '',
@@ -25,6 +28,7 @@ function formatPriceRange(minimum, maximum) {
 
 export default function Dashboard() {
   const { role, userEmail } = useUserRole();
+  const { setMode, printPayload, printer } = usePrinter();
   const isAdmin = role === 'admin';
   const [inventory, setInventory] = useState([]);
   const [filters, setFilters] = useState(emptyFilters);
@@ -32,6 +36,7 @@ export default function Dashboard() {
   const [filterOptions, setFilterOptions] = useState({ brands: [], categories: [], subcategories: [], locations: [] });
   const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState(role === 'manager' ? 'variation' : 'batch');
+  const [labelPositions, setLabelPositions] = useState({});
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -58,6 +63,11 @@ export default function Dashboard() {
   const [selectedQrRow, setSelectedQrRow] = useState(null);
   const [printRows, setPrintRows] = useState([]);
   const [copyCount, setCopyCount] = useState(1);
+
+  // Dashboard QR labels default the global printer to LABEL (TSPL) mode.
+  useEffect(() => {
+    setMode('LABEL');
+  }, [setMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -243,9 +253,33 @@ export default function Dashboard() {
     setLabelSpecKeys(Object.fromEntries(specificationKeys.map(key => [key, true])));
   };
 
-  const handlePrintSelection = () => {
+  const handlePrintSelection = async () => {
     if (!selectedQrRow) return;
-    const nextPrintRows = Array.from({ length: Math.max(1, Number(copyCount) || 1) }, () => selectedQrRow);
+    const copies = Math.max(1, Number(copyCount) || 1);
+    const enabledFields = Object.keys(labelOptions).filter((key) => labelOptions[key]);
+    const specs = typeof selectedQrRow.specs === 'string' ? JSON.parse(selectedQrRow.specs) : (selectedQrRow.specs || {});
+    const enabledSpecKeys = Object.keys(specs).filter((key) => labelSpecKeys[key] !== false);
+    const specsText = enabledSpecKeys
+      .map((key) => `${key}: ${specs[key]}`)
+      .join(' | ');
+    if (printer) {
+      const designItem = {
+        productName: qrItem?.product_name || '',
+        brandName: qrItem?.brand_name || '',
+        sku: selectedQrRow.sku || '',
+        specs,
+        enabledSpecKeys,
+        specsText,
+        price: selectedQrRow.selling_price ?? '',
+        qty: selectedQrRow.available_qty ?? '',
+        qrData: selectedQrRow.qr_code || '',
+      };
+      const tspl = buildLabelTspl(designItem, enabledFields, labelPositions, copies);
+      await printPayload(tspl);
+      return;
+    }
+    // Fallback: browser print of the visual sticker.
+    const nextPrintRows = Array.from({ length: copies }, () => selectedQrRow);
     setPrintRows(nextPrintRows);
     setTimeout(() => window.print(), 50);
   };
@@ -790,6 +824,30 @@ export default function Dashboard() {
                       />
                     </label>
                   </div>
+                  {selectedQrRow && (
+                    <div className="mt-3 border-t pt-3">
+                      <h3 className="mb-2 text-xs font-bold text-gray-700">Label layout (drag to move · 50×25mm)</h3>
+                      <LabelDesigner
+                        item={{
+                          productName: qrItem?.product_name || '',
+                          brandName: qrItem?.brand_name || '',
+                          sku: selectedQrRow.sku || '',
+                          specs: typeof selectedQrRow.specs === 'string' ? JSON.parse(selectedQrRow.specs) : (selectedQrRow.specs || {}),
+                          enabledSpecKeys: Object.keys(
+                            typeof selectedQrRow.specs === 'string' ? JSON.parse(selectedQrRow.specs) : (selectedQrRow.specs || {})
+                          ).filter((key) => labelSpecKeys[key] !== false),
+                          price: selectedQrRow.selling_price ?? '',
+                          qty: selectedQrRow.available_qty ?? '',
+                          qrData: selectedQrRow.qr_code || '',
+                        }}
+                        enabledFields={Object.keys(labelOptions).filter((key) => labelOptions[key])}
+                        positions={labelPositions}
+                        onPositionsChange={setLabelPositions}
+                        copies={copyCount}
+                        onCopiesChange={setCopyCount}
+                      />
+                    </div>
+                  )}
                   <h3 className="mt-3 text-xs font-bold text-gray-700">Sticker fields</h3>
                   <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
                     {[

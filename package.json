@@ -1,5 +1,5 @@
 {
-  "name": "heenal-sports-inventory-management",
+  "name": "Heenal Sports ERP",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -22,6 +22,8 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "eslint": "^9",
     "eslint-config-next": "16.3.6",
     "pg": "^8.23.1",

@@ -3,13 +3,23 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import Button from "@/components/Button";
+import { useRouter } from 'next/navigation';
 import { useUserRole } from "@/components/UserRoleContext";
+import { usePrinter } from "@/lib/printer/PrinterContext";
+import { completeSoftNavigation } from 'next/dist/client/components/segment-cache/navigation';
 
 export default function LedgerPage() {
   const { role } = useUserRole();
+  const { setMode } = usePrinter();
   const [qrCode, setQrCode] = useState('');
   const [cart, setCart] = useState([]);
   const [error, setError] = useState('');
+  const router = useRouter();
+
+  // QR sales checkout defaults the global printer to RECEIPT mode.
+  useEffect(() => {
+    setMode('RECEIPT');
+  }, [setMode]);
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -100,6 +110,8 @@ export default function LedgerPage() {
   });
 
   const completeSale = async () => {
+    let invoiceId  // to navigate after ceating the bill
+
     if (cart.length === 0) return setError("Scan at least one in-stock variation before checkout.");
     const invalidQuantityItem = cart.find(item =>
       !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > item.available_qty
@@ -108,6 +120,7 @@ export default function LedgerPage() {
       return setError(`Enter a quantity from 1 to ${invalidQuantityItem.available_qty} for ${invalidQuantityItem.sku}.`);
     }
     setSubmitting(true);
+    
     setError('');
       try {
         const response = await fetch('/api/invoices', {
@@ -125,6 +138,7 @@ export default function LedgerPage() {
           return;
         }
         const result = await response.json();
+        invoiceId = result.invoice.id;
       if (!response.ok) throw new Error(result.error || "Could not complete this sales bill.");
       setSuccess(`Sales bill ${result.invoice.invoice_number} completed. Total ₹${Number(result.invoice.total_amount).toFixed(2)}.`);
       setCompletedInvoice(result.invoice);
@@ -133,6 +147,8 @@ export default function LedgerPage() {
       setError(checkoutError.message || "Could not complete this sales bill.");
     } finally {
       setSubmitting(false);
+      
+       router.push(`/sales-bills/${invoiceId}`);
     }
   };
 
