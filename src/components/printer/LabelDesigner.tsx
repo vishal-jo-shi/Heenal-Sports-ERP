@@ -291,6 +291,9 @@ export default function LabelDesigner({
     } catch {}
   }, [copies]);
 
+  // Single source of truth: same element list used by the LabelPreview
+  const elements = buildCanvasElements(item, enabledFields, activeStyles);
+
   const getPos = (el: CanvasElement) => positions[el.key] || el.fallback;
 
   // Keep selectedField valid if a checkbox is unchecked
@@ -309,8 +312,6 @@ export default function LabelDesigner({
       [activeKey]: { ...current, ...patch },
     });
   };
-
-  const getPos = (el: CanvasElement) => positions[el.key] || el.fallback;
 
   const handleDown =
     (key: string, fallback: { x: number; y: number }) =>
