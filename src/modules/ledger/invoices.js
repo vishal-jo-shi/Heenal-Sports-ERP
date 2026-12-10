@@ -160,7 +160,7 @@ export async function createSalesInvoice(items, createdByEmail) {
 
 export async function getSalesInvoice(
   invoiceId,
-  { includeCost = true, createdByEmail = null } = {}
+  { includeCost = true, todayOnly = false } = {}
 ) {
   const result = await db.query(
     `SELECT
@@ -174,9 +174,14 @@ export async function getSalesInvoice(
        l.returned_at
      FROM sales_invoices i
      LEFT JOIN sales_invoice_lines l ON l.invoice_id = i.id
-     WHERE i.id = $1 AND ($2::varchar IS NULL OR i.created_by_email = $2)
+     WHERE i.id = $1
+       AND (
+         $2::boolean = FALSE
+         OR (i.created_at AT TIME ZONE 'Asia/Kolkata')::date
+            = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date
+       )
      ORDER BY l.line_number`,
-    [invoiceId, createdByEmail]
+    [invoiceId, todayOnly]
   );
   if (result.rowCount === 0) return null;
   const { id, invoice_number, total_amount, status, created_at } = result.rows[0];
@@ -205,7 +210,7 @@ export async function getSalesInvoice(
   };
 }
 
-export async function getSalesBills({ search = "", page = 1 } = {}) {
+export async function getSalesBills({ search = "", page = 1, todayOnly = false } = {}) {
   const normalizedPage = Number.isSafeInteger(Number(page)) && Number(page) > 0
     ? Number(page)
     : 1;
@@ -219,6 +224,7 @@ export async function getSalesBills({ search = "", page = 1 } = {}) {
       OR sales_invoice_lines.brand_snapshot ILIKE $2
       OR sales_invoice_lines.sku_snapshot ILIKE $2
       OR sales_invoice_lines.barcode ILIKE $2)
+    ${todayOnly ? `AND (sales_invoices.created_at AT TIME ZONE 'Asia/Kolkata')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date` : ""}
   `;
   const [bills, count] = await Promise.all([
     db.query(

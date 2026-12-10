@@ -8,12 +8,11 @@ export default function Button({
 }) {
   
   // Core structural layout styles (We use inline style overrides to guarantee text visibility)
-  const baseStyles = `${fullWidth ? "w-full" : "w-auto"} font-bold py-3 px-4 text-sm transition-all shadow-sm outline-none rounded-lg text-center cursor-pointer block select-none duration-150 active:scale-[0.98]`;
+  const baseStyles = `${fullWidth ? "w-full" : "w-auto"} rounded-lg font-bold py-3 px-4 text-sm text-white transition-all shadow-sm outline-none text-center cursor-pointer block select-none duration-150 active:scale-[0.98]`;
 
-  // Dynamic background style variations mapping to your CSS theme variables
   const variantStyles = {
-    primary: "bg-brand-primary hover:bg-brand-primary-hover focus:ring-2 focus:ring-brand-primary/50",
-    success: "bg-brand-success hover:bg-brand-success-hover focus:ring-2 focus:ring-brand-success/50"
+    primary: "bg-indigo-600 hover:bg-indigo-700 focus:ring-2 focus:ring-indigo-500/50",
+    success: "bg-emerald-600 hover:bg-emerald-700 focus:ring-2 focus:ring-emerald-500/50"
   };
 
   const combinedStyles = `${baseStyles} ${variantStyles[variant] || variantStyles.primary} ${className}`;
@@ -21,8 +20,7 @@ export default function Button({
   return (
     <button 
       type={type} 
-      className={combinedStyles} 
-      style={{ color: '#ffffff', textColor: '#ffffff' }} // 🌟 Hard override to guarantee the text renders bright white
+      className={combinedStyles}
       {...props}
     >
       {children}

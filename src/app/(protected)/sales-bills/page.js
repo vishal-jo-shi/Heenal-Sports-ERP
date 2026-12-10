@@ -2,8 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useUserRole } from '@/components/UserRoleContext';
 
 export default function SalesBillsPage() {
+  const { role } = useUserRole();
+  const todayOnly = role === 'manager';
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -56,9 +59,11 @@ export default function SalesBillsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 text-gray-900">
       <header>
-        <h1 className="text-2xl font-black text-blue-600">Sales bills</h1>
+        <h1 className="text-2xl font-black text-blue-600">{todayOnly ? "Today's sales bills" : 'Sales bills'}</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Find a bill by bill number, product, brand, SKU, or variation QR code, then open or print its details.
+          {todayOnly
+            ? 'Only bills created today. Search by bill number, product, brand, SKU, or variation QR code, then open or print a bill.'
+            : 'Find a bill by bill number, product, brand, SKU, or variation QR code, then open or print its details.'}
         </p>
       </header>
 
@@ -88,7 +93,7 @@ export default function SalesBillsPage() {
 
       <section className="overflow-hidden rounded-xl border bg-white">
         <div className="flex items-center justify-between border-b p-4">
-          <h2 className="font-bold">Sales bill history</h2>
+          <h2 className="font-bold">{todayOnly ? "Today's bills" : "Sales bill history"}</h2>
           <span className="text-xs text-gray-500">{totalCount} matching {totalCount === 1 ? 'bill' : 'bills'}</span>
         </div>
         {loading ? (
@@ -97,7 +102,11 @@ export default function SalesBillsPage() {
           <p role="alert" className="p-8 text-center text-sm text-red-600">{error}</p>
         ) : bills.length === 0 ? (
           <p className="p-8 text-center text-sm text-gray-500">
-            {search ? 'No sales bills match this search.' : 'No sales bills have been created yet.'}
+            {search
+              ? 'No sales bills match this search.'
+              : todayOnly
+                ? 'No sales bills have been created today.'
+                : 'No sales bills have been created yet.'}
           </p>
         ) : (
           <div className="overflow-x-auto">

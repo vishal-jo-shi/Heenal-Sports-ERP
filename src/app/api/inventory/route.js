@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { databaseFailureResponse, db, publicDatabaseError } from "@/lib/db";
 import {
   getPaginatedProducts,
   registerNewProduct,
@@ -26,7 +26,6 @@ export async function GET(request) {
     const filters = queryResult.data;
     const viewMode = isManager ? "variation" : (filters.viewMode || "batch");
     filters.viewMode = viewMode;
-    filters.stockStatus = isManager ? "in-stock" : (filters.stockStatus || "");
     const page = Number(filters.page) || 1;
 
     const [inventory, catalog, brands, locations, categories, subcategories] = await Promise.all([
@@ -96,8 +95,7 @@ export async function GET(request) {
       }
     });
   } catch (error) {
-    console.error("Critical inventory lookup error:", error);
-    return Response.json({ error: "Failed to extract relational inventory parameters." }, { status: 500 });
+    return databaseFailureResponse(error, "Inventory could not be loaded.");
   }
 }
 
@@ -124,8 +122,10 @@ export async function POST(request) {
     });
     return Response.json({ success: true, batch: result });
   } catch (error) {
+    const described = publicDatabaseError(error);
+    if (described) return databaseFailureResponse(error, "The product could not be saved.");
     console.error("Product inward registration failure:", error);
-    return Response.json({ error: error.message || "Failed to process inbound lot entry." }, { status: 400 });
+    return Response.json({ error: error.message || "Failed to process inbound lot entry.", retryable: false }, { status: 400 });
   }
 }
 
@@ -142,10 +142,12 @@ export async function PATCH(request) {
     });
     return Response.json(result);
   } catch (error) {
+    const described = publicDatabaseError(error);
+    if (described) return databaseFailureResponse(error, "The inventory record could not be updated.");
     console.error("Inventory update failed:", error);
     const status = error.code === "23505" ? 409 : 400;
     return Response.json(
-      { error: error.message || "Failed to update the inventory record." },
+      { error: error.message || "Failed to update the inventory record.", retryable: false },
       { status }
     );
   }

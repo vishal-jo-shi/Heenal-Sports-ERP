@@ -1,9 +1,11 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import Button from "@/components/Button";
 import { TableSkeleton, PageHeaderSkeleton, CardSkeleton } from '@/components/Skeleton';
 
 export default function MasterRegistriesConsole() {
+  const router = useRouter();
   const [dataGrid, setDataGrid] = useState({ brands: [], locations: [], categories: [], subcategories: [] });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('BRAND');
@@ -15,12 +17,84 @@ export default function MasterRegistriesConsole() {
   const [subcategoryForm, setSubcategoryForm] = useState({ category_id: '', subcategory_name: '' });
 
   const [message, setMessage] = useState({ text: '', isError: false });
+  const [editingId, setEditingId] = useState(null);
+
+  const clearForms = () => {
+    setBrandForm({ brand_name: '', company_entity_name: '', vendor_contact_email: '' });
+    setLocForm({ location_name: '', parent_location_id: '' });
+    setLocationLevel('parent');
+    setCatForm({ category_name: '', tax_hsn_code: '' });
+    setSubcategoryForm({ category_id: '', subcategory_name: '' });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    clearForms();
+  };
+
+  const beginEdit = (row) => {
+    setEditingId(row.id);
+    setMessage({ text: '', isError: false });
+    if (activeTab === 'BRAND') {
+      setBrandForm({
+        brand_name: row.brand_name || '',
+        company_entity_name: row.company_entity_name || '',
+        vendor_contact_email: row.vendor_contact_email || ''
+      });
+    } else if (activeTab === 'LOCATION') {
+      setLocationLevel(row.parent_location_id ? 'sublocation' : 'parent');
+      setLocForm({
+        location_name: row.location_name || '',
+        parent_location_id: row.parent_location_id ? String(row.parent_location_id) : ''
+      });
+    } else if (activeTab === 'CATEGORY') {
+      setCatForm({
+        category_name: row.category_name || '',
+        tax_hsn_code: row.tax_hsn_code || ''
+      });
+    } else if (activeTab === 'SUBCATEGORY') {
+      setSubcategoryForm({
+        category_id: row.category_id ? String(row.category_id) : '',
+        subcategory_name: row.subcategory_name || ''
+      });
+    }
+  };
+
+  const deleteMaster = async (id, label) => {
+    if (!window.confirm(`Delete ${label}? Entries still used by products or stock will be blocked, except brands which are deactivated.`)) return;
+    setMessage({ text: '', isError: false });
+    try {
+      const params = new URLSearchParams({ target_master: activeTab, id: String(id) });
+      const response = await fetch(`/api/masters?${params.toString()}`, { method: 'DELETE' });
+      if (response.status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        return;
+      }
+      if (response.status === 403) {
+        setMessage({ text: 'You do not have permission to change master records.', isError: true });
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok || result.error) {
+        return setMessage({ text: result.error || 'Could not delete this master entry.', isError: true });
+      }
+      if (editingId === id) cancelEdit();
+      setMessage({
+        text: result.deactivated ? `${label} was deactivated because products still use it.` : `${label} deleted.`,
+        isError: false
+      });
+      syncMasterRecords();
+    } catch (error) {
+      console.error('Failed to delete master data:', error);
+      setMessage({ text: 'Could not delete the master entry. Check the connection and try again.', isError: true });
+    }
+  };
 
   const syncMasterRecords = () => {
     fetch('/api/masters')
       .then(async response => {
-        if (response.status === 401 || response.status === 403) {
-          window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        if (response.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;
         }
         const data = await response.json();
@@ -39,7 +113,7 @@ export default function MasterRegistriesConsole() {
       })
       .catch(error => {
         console.error("Sync structural error:", error);
-        setMessage({ text: "Could not load master data. Check the database connection and try again.", isError: true });
+        setMessage({ text: error?.message || "Could not load master data. Check the database connection and try again.", isError: true });
       })
       .finally(() => setLoading(false));
   };
@@ -60,14 +134,16 @@ export default function MasterRegistriesConsole() {
     if (activeTab === 'CATEGORY') payload = { ...payload, ...catForm };
     if (activeTab === 'SUBCATEGORY') payload = { ...payload, ...subcategoryForm };
 
+    if (editingId) payload.id = editingId;
+
     try {
       const response = await fetch('/api/masters', {
-        method: 'POST',
+        method: editingId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (response.status === 401 || response.status === 403) {
-        window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+      if (response.status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         return;
       }
       const result = await response.json();
@@ -75,11 +151,11 @@ export default function MasterRegistriesConsole() {
         return setMessage({ text: result.error || `Request failed with status ${response.status}.`, isError: true });
       }
 
-      setMessage({ text: `Successfully appended entry record inside ${activeTab} configurations matrix!`, isError: false });
-      setBrandForm({ brand_name: '', company_entity_name: '', vendor_contact_email: '' });
-      setLocForm({ location_name: '', parent_location_id: '' });
-      setCatForm({ category_name: '', tax_hsn_code: '' });
-      setSubcategoryForm({ category_id: '', subcategory_name: '' });
+      setMessage({
+        text: editingId ? `${activeTab} entry updated.` : `${activeTab} entry created.`,
+        isError: false
+      });
+      cancelEdit();
       syncMasterRecords();
     } catch (error) {
       console.error("Failed to save master data:", error);
@@ -98,7 +174,7 @@ export default function MasterRegistriesConsole() {
         {['BRAND', 'LOCATION', 'CATEGORY', 'SUBCATEGORY'].map(tab => (
           <button
             key={tab}
-            onClick={() => { setActiveTab(tab); setMessage({ text: '', isError: false }); }}
+            onClick={() => { setActiveTab(tab); setMessage({ text: '', isError: false }); cancelEdit(); }}
             className={`shrink-0 pb-2.5 px-1 uppercase tracking-wider transition cursor-pointer ${activeTab === tab ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-400 hover:text-gray-700'}`}
           >
             {tab} List
@@ -114,7 +190,9 @@ export default function MasterRegistriesConsole() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-white border rounded-xl p-5 shadow-2xs h-fit">
-          <h3 className="text-xs font-black uppercase text-gray-400 tracking-widest mb-4">Register New Property</h3>
+          <h3 className="text-xs font-black uppercase text-gray-400 tracking-widest mb-4">
+            {editingId ? 'Update entry' : 'Register New Property'}
+          </h3>
           <form onSubmit={handleMasterSubmit} className="space-y-4">
             
             {activeTab === 'BRAND' && (
@@ -150,8 +228,9 @@ export default function MasterRegistriesConsole() {
                   Location level
                   <select
                     value={locationLevel}
+                    disabled={Boolean(editingId)}
                     onChange={event => setLocationLevel(event.target.value)}
-                    className="mt-1.5 w-full rounded-lg border bg-gray-50 p-2.5 text-xs font-bold text-gray-900"
+                    className="mt-1.5 w-full rounded-lg border bg-gray-50 p-2.5 text-xs font-bold text-gray-900 disabled:opacity-60"
                   >
                     <option value="parent">Higher-level location</option>
                     <option value="sublocation">Sub-location inside a parent</option>
@@ -162,9 +241,10 @@ export default function MasterRegistriesConsole() {
                     Higher-level location
                     <select
                       required
+                      disabled={Boolean(editingId)}
                       value={locForm.parent_location_id}
                       onChange={event => setLocForm({ ...locForm, parent_location_id: event.target.value })}
-                      className="mt-1.5 w-full rounded-lg border bg-gray-50 p-2.5 text-xs text-gray-900"
+                      className="mt-1.5 w-full rounded-lg border bg-gray-50 p-2.5 text-xs text-gray-900 disabled:opacity-60"
                     >
                       <option value="">Choose warehouse or counter</option>
                       {dataGrid.locations
@@ -234,7 +314,14 @@ export default function MasterRegistriesConsole() {
               </>
             )}
 
-            <Button type="submit" variant="primary">Inject Structural Asset</Button>
+            <div className="flex gap-2">
+              <Button type="submit" variant="primary">{editingId ? 'Save changes' : 'Create entry'}</Button>
+              {editingId ? (
+                <button type="button" onClick={cancelEdit} className="rounded-lg border px-4 py-2 text-xs font-bold text-gray-600">
+                  Cancel
+                </button>
+              ) : null}
+            </div>
           </form>
         </div>
                     {/* RIGHT COLUMN PANEL: LIVE ACTIVE REGISTRY DATA MATRIX VIEWER */}
@@ -256,6 +343,7 @@ export default function MasterRegistriesConsole() {
                       <th className="p-3">ID Key</th>
                       <th className="p-3">Brand Identifier</th>
                       <th className="p-3">Corporate Entity Name</th>
+                      <th className="p-3">Actions</th>
                     </tr>
                   )}
                   {activeTab === 'LOCATION' && (
@@ -264,6 +352,7 @@ export default function MasterRegistriesConsole() {
                       <th className="p-3">Level</th>
                       <th className="p-3">Location name</th>
                       <th className="p-3">Parent location</th>
+                      <th className="p-3">Actions</th>
                     </tr>
                   )}
                   {activeTab === 'CATEGORY' && (
@@ -271,6 +360,7 @@ export default function MasterRegistriesConsole() {
                       <th className="p-3">ID Key</th>
                       <th className="p-3">Category Title</th>
                       <th className="p-3">HSN Coding</th>
+                      <th className="p-3">Actions</th>
                     </tr>
                   )}
                   {activeTab === 'SUBCATEGORY' && (
@@ -278,6 +368,7 @@ export default function MasterRegistriesConsole() {
                       <th className="p-3">ID Key</th>
                       <th className="p-3">Parent Category</th>
                       <th className="p-3">Subcategory</th>
+                      <th className="p-3">Actions</th>
                     </tr>
                   )}
                 </thead>
@@ -287,6 +378,10 @@ export default function MasterRegistriesConsole() {
                       <td className="p-3 font-mono font-bold text-gray-400">#00{b.id}</td>
                       <td className="p-3 font-bold text-blue-600">{b.brand_name}</td>
                       <td className="p-3 text-gray-500">{b.company_entity_name || '--'}</td>
+                      <td className="p-3 whitespace-nowrap">
+                        <button type="button" onClick={() => beginEdit(b)} className="mr-3 font-bold text-blue-600">Edit</button>
+                        <button type="button" onClick={() => deleteMaster(b.id, b.brand_name)} className="font-bold text-red-600">Delete</button>
+                      </td>
                     </tr>
                   ))}
                   {activeTab === 'LOCATION' && dataGrid.locations.map(l => (
@@ -295,6 +390,10 @@ export default function MasterRegistriesConsole() {
                       <td className="p-3 text-gray-700">{l.parent_location_id === null ? 'Warehouse / counter' : 'Sub-location'}</td>
                       <td className="p-3 font-semibold text-gray-900">{l.location_name}</td>
                       <td className="p-3 text-gray-500">{l.parent_location_name || '—'}</td>
+                      <td className="p-3 whitespace-nowrap">
+                        <button type="button" onClick={() => beginEdit(l)} className="mr-3 font-bold text-blue-600">Edit</button>
+                        <button type="button" onClick={() => deleteMaster(l.id, l.location_name)} className="font-bold text-red-600">Delete</button>
+                      </td>
                     </tr>
                   ))}
                   {activeTab === 'CATEGORY' && dataGrid.categories.map(c => (
@@ -302,6 +401,10 @@ export default function MasterRegistriesConsole() {
                       <td className="p-3 font-mono font-bold text-gray-400">#00{c.id}</td>
                       <td className="p-3 font-bold text-gray-900">{c.category_name}</td>
                       <td className="p-3 font-mono text-gray-500">{c.tax_hsn_code || '--'}</td>
+                      <td className="p-3 whitespace-nowrap">
+                        <button type="button" onClick={() => beginEdit(c)} className="mr-3 font-bold text-blue-600">Edit</button>
+                        <button type="button" onClick={() => deleteMaster(c.id, c.category_name)} className="font-bold text-red-600">Delete</button>
+                      </td>
                     </tr>
                   ))}
                   {activeTab === 'SUBCATEGORY' && dataGrid.subcategories.map(subcategory => (
@@ -309,6 +412,10 @@ export default function MasterRegistriesConsole() {
                       <td className="p-3 font-mono font-bold text-gray-400">#00{subcategory.id}</td>
                       <td className="p-3 text-gray-700">{subcategory.category_name}</td>
                       <td className="p-3 font-bold text-blue-600">{subcategory.subcategory_name}</td>
+                      <td className="p-3 whitespace-nowrap">
+                        <button type="button" onClick={() => beginEdit(subcategory)} className="mr-3 font-bold text-blue-600">Edit</button>
+                        <button type="button" onClick={() => deleteMaster(subcategory.id, subcategory.subcategory_name)} className="font-bold text-red-600">Delete</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

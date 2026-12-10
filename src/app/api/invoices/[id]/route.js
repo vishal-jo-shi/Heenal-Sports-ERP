@@ -1,3 +1,4 @@
+import { databaseFailureResponse } from "@/lib/db";
 import { getSalesInvoice } from "@/modules/ledger";
 import {
   authorizationResponse,
@@ -18,14 +19,13 @@ export async function GET(_request, { params }) {
     const isManager = authorization.role === "manager";
     const invoice = await getSalesInvoice(Number(id), {
       includeCost: !isManager,
-      createdByEmail: isManager ? authorization.email : null
+      todayOnly: isManager
     });
     if (!invoice) {
       return Response.json({ error: "Sales bill not found." }, { status: 404 });
     }
     return Response.json({ invoice });
   } catch (error) {
-    console.error("Sales invoice lookup failed:", error);
-    return Response.json({ error: "Could not load the sales bill." }, { status: 500 });
+    return databaseFailureResponse(error, "This sales bill could not be loaded.");
   }
 }

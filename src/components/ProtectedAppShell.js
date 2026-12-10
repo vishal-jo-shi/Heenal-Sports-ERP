@@ -4,8 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import {
-  AlertTriangle,
-  Barcode,
   BookOpen,
   Database,
   FileSpreadsheet,
@@ -13,7 +11,6 @@ import {
   Menu,
   Package,
   PlusCircle,
-  Printer,
   RefreshCw,
   Trash2,
   X
@@ -52,7 +49,9 @@ const managerNavigation = [
     groupTitle: "Shop Floor",
     links: [
       { name: "Available Inventory", href: "/", icon: Package },
-      { name: "QR Sales Checkout", href: "/ledger", icon: BookOpen }
+      { name: "QR Sales Checkout", href: "/ledger", icon: BookOpen },
+      { name: "Today's Billing", href: "/sales-bills", icon: FileSpreadsheet },
+      { name: "Customer Returns", href: "/ledger/returns", icon: RefreshCw }
     ]
   }
 ];

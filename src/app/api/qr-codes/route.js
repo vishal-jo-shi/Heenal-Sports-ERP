@@ -1,3 +1,4 @@
+import { databaseFailureResponse } from "@/lib/db";
 import { getProductQrLabels, getQrCodeDetails } from "@/modules/ledger";
 import {
   authorizationResponse,
@@ -36,7 +37,6 @@ export async function GET(request) {
     }
     return Response.json({ item });
   } catch (error) {
-    console.error("QR lookup failed:", error);
-    return Response.json({ error: "Could not look up this QR code." }, { status: 500 });
+    return databaseFailureResponse(error, "This QR code could not be looked up.");
   }
 }

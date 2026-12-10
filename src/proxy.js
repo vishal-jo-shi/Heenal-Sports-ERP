@@ -19,6 +19,19 @@ function copyAuthCookies(source, target) {
   copyAuthResponseHeaders(source, target);
 }
 
+function clearAuthCookies(request, response) {
+  for (const cookie of request.cookies.getAll()) {
+    const isSupabaseAuthCookie =
+      cookie.name.startsWith("sb-") &&
+      (cookie.name.includes("-auth-token") || cookie.name.includes("code-verifier"));
+    if (!isSupabaseAuthCookie) continue;
+    response.cookies.set(cookie.name, "", {
+      ...getAuthCookieOptions(),
+      maxAge: 0
+    });
+  }
+}
+
 function unauthorizedResponse(request, response) {
   if (request.nextUrl.pathname.startsWith("/api/")) {
     return copyAuthCookies(response, NextResponse.json(
@@ -76,8 +89,20 @@ export async function proxy(request) {
     }
   });
 
-  const { data, error } = await supabase.auth.getClaims();
-  if (error || !data?.claims?.email) return unauthorizedResponse(request, response);
+  let data;
+  let error;
+  try {
+    ({ data, error } = await supabase.auth.getClaims());
+  } catch (sessionError) {
+    error = sessionError;
+  }
+  if (error || !data?.claims?.email) {
+    if (error) {
+      console.error("Auth session check failed:", error.message || error);
+    }
+    clearAuthCookies(request, response);
+    return unauthorizedResponse(request, response);
+  }
   return response;
 }
 

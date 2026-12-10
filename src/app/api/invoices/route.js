@@ -1,12 +1,13 @@
+import { databaseFailureResponse, publicDatabaseError } from "@/lib/db";
 import { createSalesInvoice, getSalesBills } from "@/modules/ledger";
 import {
   authorizationResponse,
-  getUserAuthorization,
-  requireAdmin
+  getUserAuthorization
 } from "@/lib/supabase/require-admin";
 
 export async function GET(request) {
-  const authResponse = await requireAdmin();
+  const authorization = await getUserAuthorization();
+  const authResponse = authorizationResponse(authorization, "admin", "manager");
   if (authResponse) return authResponse;
 
   try {
@@ -20,11 +21,14 @@ export async function GET(request) {
     if (search.length > 100) {
       return Response.json({ error: "Search must be 100 characters or fewer." }, { status: 400 });
     }
-    const result = await getSalesBills({ search, page });
+    const result = await getSalesBills({
+      search,
+      page,
+      todayOnly: authorization.role === "manager"
+    });
     return Response.json(result);
   } catch (error) {
-    console.error("Sales bill history lookup failed:", error);
-    return Response.json({ error: "Could not load sales bills." }, { status: 500 });
+    return databaseFailureResponse(error, "Sales bills could not be loaded.");
   }
 }
 
@@ -38,9 +42,10 @@ export async function POST(request) {
     const invoice = await createSalesInvoice(body?.items, authorization.email);
     return Response.json({ success: true, invoice }, { status: 201 });
   } catch (error) {
+    if (publicDatabaseError(error)) return databaseFailureResponse(error, "The sales bill could not be completed.");
     console.error("Sales invoice creation failed:", error);
     return Response.json(
-      { error: error.message || "Could not complete the sales bill." },
+      { error: error.message || "Could not complete the sales bill.", retryable: false },
       { status: 400 }
     );
   }

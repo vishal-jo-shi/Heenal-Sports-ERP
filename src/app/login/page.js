@@ -28,7 +28,12 @@ export default function LoginPage() {
         cache: 'no-store',
         body: JSON.stringify({ email, password })
       });
-      const result = await response.json();
+      let result = {};
+      try {
+        result = await response.json();
+      } catch {
+        result = {};
+      }
       if (!response.ok) throw new Error(result.error || 'Could not sign in.');
       window.location.assign(getSafeNextPath());
     } catch (loginError) {

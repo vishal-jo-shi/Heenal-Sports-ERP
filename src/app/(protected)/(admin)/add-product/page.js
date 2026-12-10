@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Button from "@/components/Button";
+import { errorFromResponse, messageForClientFailure } from "@/lib/client-error";
 
 export default function AddProductPage() {
   const router = useRouter();
@@ -37,8 +38,8 @@ export default function AddProductPage() {
 
   useEffect(() => {
     fetch('/api/inventory')
-      .then(res => {
-        if (!res.ok) throw new Error(`Inventory request failed with status ${res.status}.`);
+      .then(async res => {
+        if (!res.ok) throw await errorFromResponse(res, `Inventory request failed with status ${res.status}.`);
         return res.json();
       })
       .then(data => {
@@ -48,7 +49,7 @@ export default function AddProductPage() {
       })
       .catch(err => {
         console.error("Failed syncing infrastructure inventory options:", err);
-        setError("Could not load product and master data. Please refresh and try again.");
+        setError(messageForClientFailure(err, "Could not load product and master data. Please refresh and try again."));
         setLoading(false);
       });
   }, []);
@@ -101,7 +102,7 @@ export default function AddProductPage() {
       setTimeout(() => router.push('/'), 1500);
     } catch (submitError) {
       console.error("Failed to register product shipment:", submitError);
-      setError("Could not save the shipment. Check the connection and try again.");
+      setError(messageForClientFailure(submitError, "Could not save the shipment. Check the connection and try again."));
     }
   };
 

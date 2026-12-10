@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { databaseFailureResponse, db } from "@/lib/db";
 import { requireAdmin } from "@/lib/supabase/require-admin";
 
 export async function GET() {
@@ -29,7 +29,6 @@ export async function GET() {
     const result = await db.query(historyQuery);
     return Response.json({ logs: result.rows || [] });
   } catch (err) {
-    console.error("Failed to fetch immutable registry snapshots:", err);
-    return Response.json({ error: "Failed to extract transaction audit trails." }, { status: 500 });
+    return databaseFailureResponse(err, "The transaction history could not be loaded.");
   }
 }

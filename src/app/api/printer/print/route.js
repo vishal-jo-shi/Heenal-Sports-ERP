@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/supabase/require-admin";
 
 export async function POST(request) {
+  const authResponse = await requireRole("admin", "manager");
+  if (authResponse) return authResponse;
+
   try {
     const body = await request.json();
     const { 

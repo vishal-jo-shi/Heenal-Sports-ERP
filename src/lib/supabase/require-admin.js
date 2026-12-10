@@ -2,16 +2,30 @@ import { isAdminEmail } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 
+function isExpiredSessionError(error) {
+  const code = String(error?.code || "");
+  const message = String(error?.message || "").toLowerCase();
+  return (
+    error?.name === "AuthSessionMissingError" ||
+    error?.status === 401 ||
+    code === "session_not_found" ||
+    code === "refresh_token_not_found" ||
+    code === "refresh_token_already_used" ||
+    code === "invalid_grant" ||
+    message.includes("refresh token")
+  );
+}
+
 function unauthorized() {
   return Response.json(
-    { error: "Authentication required." },
+    { error: "Your sign-in session has expired or is invalid. Please sign in again.", code: "session_expired", retryable: false },
     { status: 401, headers: { "Cache-Control": "no-store" } }
   );
 }
 
 function unavailable() {
   return Response.json(
-    { error: "Authentication is temporarily unavailable." },
+    { error: "Authentication is temporarily unavailable. Please try again in a moment.", code: "authentication_unavailable", retryable: true },
     { status: 503, headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -28,11 +42,7 @@ export async function getUserAuthorization() {
   try {
     const { data, error } = await supabase.auth.getClaims();
     if (error) {
-      if (
-        error.name === "AuthSessionMissingError" ||
-        error.status === 401 ||
-        error.code === "session_not_found"
-      ) {
+      if (isExpiredSessionError(error)) {
         return { status: "unauthorized" };
       }
       console.error("Admin session verification failed:", error.message);
@@ -56,6 +66,9 @@ export async function getUserAuthorization() {
     }
     return { status: "forbidden", email };
   } catch (error) {
+    if (isExpiredSessionError(error)) {
+      return { status: "unauthorized" };
+    }
     console.error("Admin session verification failed:", error.message);
     return { status: "unavailable" };
   }

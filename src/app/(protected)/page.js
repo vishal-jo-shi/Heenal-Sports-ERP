@@ -1,12 +1,14 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import QrCodeImage from '@/components/QrCodeImage';
 import { useUserRole } from '@/components/UserRoleContext';
 import { TableSkeleton, PageHeaderSkeleton, FilterFormSkeleton, FilterBarSkeleton, CardSkeleton } from '@/components/Skeleton';
 import { usePrinter } from '@/lib/printer/PrinterContext';
 import { buildLabelTspl } from '@/lib/printer/tspl-label';
 import LabelDesigner from '@/components/printer/LabelDesigner';
+import { errorFromResponse, messageForClientFailure } from '@/lib/client-error';
 
 const emptyFilters = {
   search: '',
@@ -28,6 +30,7 @@ function formatPriceRange(minimum, maximum) {
 
 export default function Dashboard() {
   const { role, userEmail } = useUserRole();
+  const router = useRouter();
   const { setMode, printPayload, printer } = usePrinter();
   const isAdmin = role === 'admin';
   const [inventory, setInventory] = useState([]);
@@ -74,44 +77,51 @@ export default function Dashboard() {
 
     const loadStock = async () => {
       try {
-        const searchParams = new URLSearchParams({ page: String(page), viewMode });
-        for (const [key, value] of Object.entries(appliedFilters)) {
-          if (value.trim()) searchParams.set(key, value.trim());
-        }
+      const searchParams = new URLSearchParams({ page: String(page), viewMode });
+      for (const [key, value] of Object.entries(appliedFilters)) {
+        if (value.trim()) searchParams.set(key, value.trim());
+      }
+      const maxAttempts = 3;
+      let lastError = null;
 
-        const response = await fetch(`/api/inventory?${searchParams.toString()}`);
-        if (!response.ok) {
-          if (response.status === 401 || response.status === 403) {
-            window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        if (cancelled) return;
+        try {
+          const response = await fetch(`/api/inventory?${searchParams.toString()}`, { cache: 'no-store' });
+          if (response.status === 401) {
+            setLoadError('Your session is no longer valid. Sending you back to sign in.');
+            router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
             return;
           }
-          throw new Error(`Inventory request failed with status ${response.status}.`);
+          if (!response.ok) {
+            throw await errorFromResponse(response, `Inventory request failed with status ${response.status}.`);
+          }
+          const data = await response.json();
+          if (cancelled) return;
+          setInventory(Array.isArray(data.products) ? data.products : []);
+          setTotalPages(data.totalPages || 1);
+          setTotalCount(data.totalCount || 0);
+          if (data.masters) setFilterOptions(data.masters);
+          setLoadError('');
+          return;
+        } catch (error) {
+          if (cancelled) return;
+          lastError = error;
+          const detail = messageForClientFailure(error, 'Inventory could not be loaded. Please try again.');
+          const canRetry = error?.retryable !== false && attempt < maxAttempts && error?.status !== 400;
+          console.error('Inventory load error:', error);
+          if (!canRetry) {
+            setLoadError(detail);
+            return;
+          }
+          setLoadError(`${detail} Retrying automatically (${attempt + 1} of ${maxAttempts}).`);
+          await new Promise(resolve => setTimeout(resolve, 700 * attempt));
         }
-        const data = await response.json();
-        if (cancelled) return;
-        setInventory(Array.isArray(data.products) ? data.products : []);
-        setTotalPages(data.totalPages || 1);
-        setTotalCount(data.totalCount || 0);
-        if (data.masters) setFilterOptions(data.masters);
-        setLoadError('');
-      } catch (error) {
-        if (cancelled) return;
-        console.error("Inventory load error:", error);
-        setInventory([]);
-        setTotalPages(1);
-        setTotalCount(0);
-        if (error.message?.includes('401') || error.message?.includes('403')) {
-          setLoadError("Session expired. Redirecting to login...");
-          setTimeout(() => {
-            window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
-          }, 1000);
-        } else if (error.message?.includes('500')) {
-          setLoadError("Server error. Please try again later or contact support.");
-        } else if (error.message?.includes('Failed to fetch') || error.message?.includes('network')) {
-          setLoadError("Network error. Check your connection and try again.");
-        } else {
-          setLoadError("Inventory could not be loaded. Please try again.");
-        }
+      }
+
+      if (!cancelled && lastError) {
+        setLoadError(messageForClientFailure(lastError, 'Inventory could not be loaded. Please try again.'));
+      }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -121,7 +131,7 @@ export default function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [page, viewMode, appliedFilters, reloadKey]);
+  }, [page, viewMode, appliedFilters, reloadKey, router]);
 
   const handleFilterSubmit = (e) => {
     e.preventDefault();
@@ -308,6 +318,24 @@ export default function Dashboard() {
         )}
       </div>
 
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-bold">Inventory could not be loaded</p>
+          <p className="mt-1 leading-relaxed">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setLoadError('');
+              setReloadKey(key => key + 1);
+            }}
+            className="mt-3 rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
       {isAdmin && <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-3">
         <span className="mr-2 text-xs font-bold text-gray-500">Display inventory:</span>
         <button
@@ -412,7 +440,7 @@ export default function Dashboard() {
               ))}
             </select>
           </label>
-          {isAdmin ? <label className="text-xs font-bold text-gray-500">
+          <label className="text-xs font-bold text-gray-500">
             Stock level
             <select
               value={filters.stockStatus}
@@ -424,14 +452,7 @@ export default function Dashboard() {
               <option value="low-stock">Low stock (1–5)</option>
               <option value="out-of-stock">Out of stock</option>
             </select>
-          </label> : (
-            <div className="text-xs font-bold text-gray-500">
-              Stock level
-              <p className="mt-1.5 rounded-lg border bg-gray-50 p-2.5 text-sm font-normal text-gray-700">
-                In-stock products only
-              </p>
-            </div>
-          )}
+          </label>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700">
@@ -465,7 +486,7 @@ export default function Dashboard() {
                 <th className="px-3 py-3.5 sm:px-6">SKU / Matrix Variant</th>
                 <th className="px-3 py-3.5 sm:px-6">{isAdmin ? (viewMode === 'batch' ? 'Logistics Lot Info' : 'Stock batches') : 'Product stock'}</th>
                 <th className="px-3 py-3.5 sm:px-6">Warehouse Storage Node</th>
-                <th className="px-3 py-3.5 text-right sm:px-6">{viewMode === 'batch' ? 'Batch pricing' : 'Price ranges'}</th>
+                <th className="px-3 py-3.5 text-right sm:px-6">{!isAdmin ? 'Selling price' : viewMode === 'batch' ? 'Batch pricing' : 'Price ranges'}</th>
                 <th className="px-3 py-3.5 text-right sm:px-6">Live stock</th>
                 <th className="px-3 py-3.5 sm:px-6">Actions</th>
               </tr>
@@ -510,9 +531,13 @@ export default function Dashboard() {
 
                       {/* Column 2: Wholesale Lots Assignment */}
                       <td className="px-6 py-4 font-mono text-xs font-bold text-gray-700">
-                        {isAdmin && viewMode === 'variation' ? (
+                        {!isAdmin ? (
+                          <span className={Number(item.on_hand_qty) > 0 ? 'text-green-700' : 'text-gray-400'}>
+                            {Number(item.on_hand_qty) > 0 ? 'Available to sell' : 'Out of stock'}
+                          </span>
+                        ) : viewMode === 'variation' ? (
                           <span>{Number(item.batch_count) || 0} {Number(item.batch_count) === 1 ? 'batch' : 'batches'}</span>
-                        ) : isAdmin && item.batch_number ? (
+                        ) : item.batch_number ? (
                           <div>
                             <div className="bg-gray-100 px-2 py-0.5 rounded inline-block text-gray-800">{item.batch_number}</div>
                             <div className="text-[10px] text-gray-400 font-normal font-sans mt-1">Vendor: {item.supplier_manufacturer}</div>
@@ -603,7 +628,13 @@ export default function Dashboard() {
                               </button>
                             </>
                           ) : (
-                            <span className="text-xs text-gray-500">View only</span>
+                            <button
+                              type="button"
+                              onClick={() => openQrLabels(item)}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-gray-700 transition hover:bg-gray-50 active:scale-[0.98]"
+                            >
+                              Print QR
+                            </button>
                           )}
                         </div>
                       </td>
@@ -636,7 +667,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {editingItem && editForm && (
+        {isAdmin && editingItem && editForm && (
           <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/40 p-4 print:hidden">
             <form onSubmit={handleEditSubmit} className="my-auto max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
               <div className="flex items-start justify-between gap-3">

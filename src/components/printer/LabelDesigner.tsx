@@ -253,6 +253,7 @@ export default function LabelDesigner({
   useEffect(() => {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
+    let restoreTimer;
     try {
       const savedPos = localStorage.getItem(STORAGE_KEY_POS);
       if (savedPos && Object.keys(positions).length === 0) {
@@ -263,8 +264,10 @@ export default function LabelDesigner({
       if (savedStyles) {
         const parsed = JSON.parse(savedStyles);
         if (parsed && typeof parsed === 'object') {
-          setInternalStyles(parsed);
-          onStylesChange?.(parsed);
+          restoreTimer = window.setTimeout(() => {
+            setInternalStyles(parsed);
+            onStylesChange?.(parsed);
+          }, 0);
         }
       }
       const savedCopies = localStorage.getItem(STORAGE_KEY_COPIES);
@@ -273,6 +276,9 @@ export default function LabelDesigner({
         if (!Number.isNaN(num) && num >= 1 && num <= 50) onCopiesChange(num);
       }
     } catch {}
+    return () => {
+      if (restoreTimer) window.clearTimeout(restoreTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -357,7 +363,7 @@ export default function LabelDesigner({
   };
 
   const stepBtn =
-    'h-6 w-6 rounded border bg-white text-sm font-bold text-gray-700 hover:bg-gray-100';
+    'h-6 w-6 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 hover:bg-gray-100';
   const numInput = 'w-12 rounded border bg-white px-1 py-0.5 text-center text-xs';
 
   return (

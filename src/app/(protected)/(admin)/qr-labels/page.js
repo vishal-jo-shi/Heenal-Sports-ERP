@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Package, Search, Printer, Wifi, WifiOff, Settings, Barcode, Camera, Download, Bluetooth, BluetoothConnected, BluetoothOff, Usb, RefreshCw, AlertCircle, CheckCircle2, Zap, Power, Loader2, X, Check, TriangleAlert, HelpCircle } from 'lucide-react';
 import QrCodeImage from '@/components/QrCodeImage';
 import ButtonV2 from '@/components/ButtonV2';
+import { errorFromResponse, messageForClientFailure } from '@/lib/client-error';
 
 const EMPTY_LABEL_FIELDS = {
   product_name: true,
@@ -162,9 +163,9 @@ export default function QrLabelGeneratorPage() {
     setBluetoothSupported('bluetooth' in navigator);
     setUsbSupported('usb' in navigator);
 
-    fetch('/api/inventory')
-      .then(res => {
-        if (!res.ok) throw new Error(`Inventory request failed with status ${res.status}.`);
+    fetch('/api/inventory', { cache: 'no-store' })
+      .then(async res => {
+        if (!res.ok) throw await errorFromResponse(res, `Inventory request failed with status ${res.status}.`);
         return res.json();
       })
       .then(data => {
@@ -174,7 +175,7 @@ export default function QrLabelGeneratorPage() {
       })
       .catch(err => {
         console.error('Failed loading inventory for label generator:', err);
-        setError('Could not load product data. Please refresh and try again.');
+        setError(messageForClientFailure(err, 'Could not load product data. Please refresh and try again.'));
         setLoading(false);
       });
   }, []);

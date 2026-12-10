@@ -6,7 +6,6 @@ import Button from "@/components/Button";
 import { useRouter } from 'next/navigation';
 import { useUserRole } from "@/components/UserRoleContext";
 import { usePrinter } from "@/lib/printer/PrinterContext";
-import { completeSoftNavigation } from 'next/dist/client/components/segment-cache/navigation';
 
 export default function LedgerPage() {
   const { role } = useUserRole();
@@ -68,8 +67,8 @@ export default function LedgerPage() {
 
     try {
       const response = await fetch(`/api/qr-codes?qr_code=${encodeURIComponent(value)}`);
-      if (response.status === 401 || response.status === 403) {
-        window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+      if (response.status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
         return;
       }
       const result = await response.json();
@@ -110,8 +109,6 @@ export default function LedgerPage() {
   });
 
   const completeSale = async () => {
-    let invoiceId  // to navigate after ceating the bill
-
     if (cart.length === 0) return setError("Scan at least one in-stock variation before checkout.");
     const invalidQuantityItem = cart.find(item =>
       !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > item.available_qty
@@ -133,23 +130,21 @@ export default function LedgerPage() {
             }))
           })
         });
-        if (response.status === 401 || response.status === 403) {
-          window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        if (response.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;
         }
         const result = await response.json();
-        invoiceId = result.invoice.id;
-      if (!response.ok) throw new Error(result.error || "Could not complete this sales bill.");
-      setSuccess(`Sales bill ${result.invoice.invoice_number} completed. Total ₹${Number(result.invoice.total_amount).toFixed(2)}.`);
-      setCompletedInvoice(result.invoice);
-      setCart([]);
-    } catch (checkoutError) {
-      setError(checkoutError.message || "Could not complete this sales bill.");
-    } finally {
-      setSubmitting(false);
-      
-       router.push(`/sales-bills/${invoiceId}`);
-    }
+        if (!response.ok) throw new Error(result.error || "Could not complete this sales bill.");
+        setSuccess(`Sales bill ${result.invoice.invoice_number} completed. Total ₹${Number(result.invoice.total_amount).toFixed(2)}.`);
+        setCompletedInvoice(result.invoice);
+        setCart([]);
+        router.push(`/sales-bills/${result.invoice.id}`);
+      } catch (checkoutError) {
+        setError(checkoutError.message || "Could not complete this sales bill.");
+      } finally {
+        setSubmitting(false);
+      }
   };
 
   const getItemTotal = item =>
@@ -282,13 +277,15 @@ export default function LedgerPage() {
         </div>
       </section>
 
-      {role === "admin" && (
-        <div className="flex flex-wrap gap-4 text-sm">
-          <Link href="/ledger/returns" className="font-bold text-blue-600 hover:underline">Customer return</Link>
-          <Link href="/ledger/supplier-returns" className="font-bold text-blue-600 hover:underline">Return to supplier</Link>
-          <Link href="/ledger/history" className="font-bold text-blue-600 hover:underline">View stock ledger</Link>
-        </div>
-      )}
+      <div className="flex flex-wrap gap-4 text-sm">
+        <Link href="/ledger/returns" className="font-bold text-blue-600 hover:underline">Customer return</Link>
+        {role === "admin" && (
+          <>
+            <Link href="/ledger/supplier-returns" className="font-bold text-blue-600 hover:underline">Return to supplier</Link>
+            <Link href="/ledger/history" className="font-bold text-blue-600 hover:underline">View stock ledger</Link>
+          </>
+        )}
+      </div>
     </div>
   );
 }

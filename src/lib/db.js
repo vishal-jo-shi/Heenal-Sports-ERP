@@ -4,7 +4,120 @@ import { generateUniqueVariationQrCode } from '@/lib/variation-qr';
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false,
+  connectionTimeoutMillis: 8000,
+  query_timeout: 20000,
+  statement_timeout: 20000,
+  idleTimeoutMillis: 30000,
+  max: 10,
 });
+
+const TRANSIENT_DB_CODES = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "ECONNABORTED",
+  "57P01",
+  "08000",
+  "08001",
+  "08003",
+  "08004",
+  "08006",
+  "08007",
+  "53300",
+]);
+
+export function isTransientDatabaseError(error) {
+  const code = String(error?.code || "");
+  const message = String(error?.message || "");
+  return TRANSIENT_DB_CODES.has(code) || /getaddrinfo|timeout|connection terminated|ECONNRESET|ENOTFOUND/i.test(message);
+}
+
+export function publicDatabaseError(error) {
+  if (!process.env.DATABASE_URL) {
+    return {
+      error: "The inventory database is not configured. The administrator needs to set DATABASE_URL before data can be loaded.",
+      code: "database_not_configured",
+      retryable: false,
+    };
+  }
+  const code = String(error?.code || "");
+  if (code === "28P01") {
+    return {
+      error: "The inventory database rejected the configured login credentials. An administrator needs to correct DATABASE_URL.",
+      code: "database_credentials",
+      retryable: false,
+    };
+  }
+  if (code === "3D000") {
+    return {
+      error: "The configured database name does not exist. An administrator needs to correct DATABASE_URL.",
+      code: "database_not_found",
+      retryable: false,
+    };
+  }
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN" || /getaddrinfo ENOTFOUND/i.test(String(error?.message || ""))) {
+    return {
+      error: "The inventory database address could not be found, so nothing was loaded. The network lookup failed before a connection was opened. This is usually temporary — try again and the stock list should come back.",
+      code: "database_unreachable",
+      retryable: true,
+    };
+  }
+  if (code === "ETIMEDOUT" || /timeout/i.test(String(error?.message || ""))) {
+    return {
+      error: "The inventory database took too long to answer, so this request was stopped. No changes were saved. Try again.",
+      code: "database_timeout",
+      retryable: true,
+    };
+  }
+  if (isTransientDatabaseError(error)) {
+    return {
+      error: "The inventory database connection dropped before the data could be read. Nothing was changed. Try again.",
+      code: "database_connection",
+      retryable: true,
+    };
+  }
+  return null;
+}
+
+export function databaseFailureResponse(error, fallback) {
+  console.error(fallback, error);
+  const described = publicDatabaseError(error);
+  if (described) {
+    return Response.json(described, {
+      status: described.retryable ? 503 : 500,
+      headers: {
+        "Cache-Control": "no-store",
+        ...(described.retryable ? { "Retry-After": "3" } : {})
+      }
+    });
+  }
+  return Response.json(
+    { error: fallback, code: "request_failed", retryable: false },
+    { status: 500, headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withDatabaseRetry(operation) {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (!isTransientDatabaseError(error) || attempt === 3) break;
+      await delay(350 * attempt);
+    }
+  }
+  throw lastError;
+}
 
 const schemaQuery = `
     CREATE TABLE IF NOT EXISTS app_schema_migrations (
@@ -533,11 +646,11 @@ function ensureSchema() {
 }
 
 export const db = {
-  query: async (...args) => {
+  query: async (...args) => withDatabaseRetry(async () => {
     await ensureSchema();
     return pool.query(...args);
-  },
-  transaction: async (callback) => {
+  }),
+  transaction: async (callback) => withDatabaseRetry(async () => {
     await ensureSchema();
     const client = await pool.connect();
     try {
@@ -555,5 +668,5 @@ export const db = {
     } finally {
       client.release();
     }
-  },
+  }),
 };

@@ -35,16 +35,27 @@ input::placeholder, textarea::placeholder {
   color: #9ca3af !important;
 }
 
-button:not(.app-icon-button),
-button:not(.app-icon-button) * {
-  color: #ffffff !important;
-  background-color: var(--color-primary);
+button.app-icon-button {
+  background-color: transparent;
 }
 
-button.app-icon-button,
-button.app-icon-button * {
-  color: inherit !important;
-  background-color: transparent !important;
+button {
+  border-radius: 0.5rem;
+  min-height: 2rem;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
 }
 
 @page qr-sticker {

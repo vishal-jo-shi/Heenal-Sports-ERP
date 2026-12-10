@@ -7,20 +7,21 @@ export default function ErrorBoundary({ children, fallback }) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    const handler = (event) => {
+    const onError = (event) => {
       setHasError(true);
       setError(event.error);
       console.error('ErrorBoundary caught:', event.error);
     };
-    window.addEventListener('error', handler);
-    window.addEventListener('unhandledrejection', (event) => {
+    const onUnhandledRejection = (event) => {
       setHasError(true);
       setError(event.reason);
       console.error('ErrorBoundary caught promise rejection:', event.reason);
-    });
+    };
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
     return () => {
-      window.removeEventListener('error', handler);
-      window.removeEventListener('unhandledrejection', handler);
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
     };
   }, []);
 
