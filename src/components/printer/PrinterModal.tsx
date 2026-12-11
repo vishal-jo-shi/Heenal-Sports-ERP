@@ -4,88 +4,66 @@ import { useState } from 'react';
 import { LabelItem, PrinterMode, ReceiptPayload, LabelFieldKey, LabelPositions, LABEL_FIELD_ORDER } from '@/lib/printer/types';
 import { buildLabelTspl } from '@/lib/printer/tspl-label';
 import { buildEscPosReceipt } from '@/lib/printer/escpos-receipt';
-import {
-  getModeSwitchPayload,
-  connectBluetoothPrinter,
-  sendToConnectedPrinter,
-  isWebBluetoothSupported,
-  ConnectedPrinter,
-} from '@/lib/printer/bluetooth-bridge';
 import LabelDesigner from './LabelDesigner';
 import ReceiptPreview from './ReceiptPreview';
+import { usePrinter } from '@/lib/printer/PrinterContext';
+
+const MODAL_LABEL_FIELDS = LABEL_FIELD_ORDER.filter(
+  (field) => field !== 'custom_text' && field !== 'location'
+);
 
 interface PrinterModalProps {
-  defaultMode: PrinterMode;
   labels?: LabelItem[];
   receipt?: ReceiptPayload;
   onClose?: () => void;
 }
 
 export default function PrinterModal({
-  defaultMode,
   labels = [],
   receipt,
   onClose,
 }: PrinterModalProps) {
-  const [mode, setMode] = useState<PrinterMode>(defaultMode);
-  const [statusMsg, setStatusMsg] = useState<string>('');
+  const {
+    printer,
+    mode,
+    connecting,
+    printing,
+    supported,
+    lastMessage,
+    connect,
+    disconnect,
+    setMode,
+    printPayload,
+    clearMessage,
+  } = usePrinter();
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [printer, setPrinter] = useState<ConnectedPrinter | null>(null);
-  const [connecting, setConnecting] = useState(false);
-  const [printing, setPrinting] = useState(false);
   const [labelPositions, setLabelPositions] = useState<LabelPositions>({});
   const [labelCopies, setLabelCopies] = useState<number>(labels[0]?.copies || 1);
-  const [enabledFields, setEnabledFields] = useState<LabelFieldKey[]>([...LABEL_FIELD_ORDER]);
+  const [enabledFields, setEnabledFields] = useState<LabelFieldKey[]>(MODAL_LABEL_FIELDS);
 
   const handleConnect = async () => {
     setErrorMsg('');
-    setStatusMsg('');
-    setConnecting(true);
-    try {
-      const connected = await connectBluetoothPrinter();
-      setPrinter(connected);
-      setStatusMsg(`Connected to "${connected.name}". Now choose a mode below.`);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not connect to the printer.');
-    } finally {
-      setConnecting(false);
-    }
+    clearMessage();
+    await connect();
   };
 
   const handleDisconnect = () => {
-    if (printer?.device?.gatt?.connected) {
-      printer.device.gatt.disconnect();
-    }
-    setPrinter(null);
-    setStatusMsg('Printer disconnected.');
+    disconnect();
   };
 
   const handleModeSwitch = async (targetMode: PrinterMode) => {
-    setMode(targetMode);
     setErrorMsg('');
-    if (!printer) {
-      setStatusMsg('Connect a printer first, then switch mode.');
-      return;
-    }
-    try {
-      await sendToConnectedPrinter(printer, getModeSwitchPayload(targetMode));
-      setStatusMsg(
-        targetMode === 'LABEL'
-          ? 'Sent Label Mode (TSPL) + Gap Calibration to printer.'
-          : 'Sent Receipt Mode (ESC/POS) to printer.'
-      );
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Mode switch failed.');
-    }
+    clearMessage();
+    await setMode(targetMode);
   };
 
   const handlePrint = async () => {
     setErrorMsg('');
+    clearMessage();
     if (!printer) {
       setErrorMsg('Connect a nearby Bluetooth printer first.');
       return;
     }
-    setPrinting(true);
     try {
       if (mode === 'LABEL' && labels.length > 0) {
         const first = labels[0];
@@ -98,22 +76,16 @@ export default function PrinterModal({
           qty: '',
           qrData: first.barcode,
         };
-        await sendToConnectedPrinter(printer, buildLabelTspl(designItem, enabledFields, labelPositions, labelCopies));
-        setStatusMsg(`Sent ${labelCopies} label(s) to printer.`);
+        await printPayload(buildLabelTspl(designItem, enabledFields, labelPositions, labelCopies));
       } else if (mode === 'RECEIPT' && receipt) {
-        await sendToConnectedPrinter(printer, buildEscPosReceipt(receipt));
-        setStatusMsg(`Sent Receipt #${receipt.invoiceNo} to printer.`);
+        await printPayload(buildEscPosReceipt(receipt));
       } else {
         setErrorMsg('Nothing to print for this mode.');
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Print failed.');
-    } finally {
-      setPrinting(false);
     }
   };
-
-  const bluetoothSupported = isWebBluetoothSupported();
 
   return (
     <div className="p-4 bg-white border rounded-xl shadow-md max-w-md mx-auto space-y-4">
@@ -131,7 +103,7 @@ export default function PrinterModal({
         <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
           Step 0: Connect a nearby printer (Bluetooth)
         </p>
-        {!bluetoothSupported && (
+        {!supported && (
           <p className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded p-2">
             Web Bluetooth not supported here. Use Chrome/Edge on Android, Windows or macOS.
           </p>
@@ -153,7 +125,7 @@ export default function PrinterModal({
           <button
             type="button"
             onClick={handleConnect}
-            disabled={connecting || !bluetoothSupported}
+            disabled={connecting || !supported}
             className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-xs font-bold disabled:opacity-50"
           >
             {connecting ? 'Searching for printers…' : 'Connect Bluetooth Printer'}
@@ -199,7 +171,7 @@ export default function PrinterModal({
         {mode === 'LABEL' && labels.length > 0 && (
           <div className="w-full space-y-3">
             <div className="flex flex-wrap gap-2">
-              {LABEL_FIELD_ORDER.map((f) => (
+              {MODAL_LABEL_FIELDS.map((f) => (
                 <label key={f} className="flex items-center gap-1 text-[11px] font-semibold text-gray-600">
                   <input
                     type="checkbox"
@@ -254,9 +226,9 @@ export default function PrinterModal({
           {errorMsg}
         </p>
       )}
-      {statusMsg && (
+      {lastMessage && (
         <p className="text-xs text-center text-gray-600 bg-gray-50 p-2 rounded border">
-          {statusMsg}
+          {lastMessage}
         </p>
       )}
     </div>

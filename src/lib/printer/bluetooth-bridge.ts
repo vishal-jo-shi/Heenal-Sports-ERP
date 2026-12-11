@@ -4,8 +4,13 @@ import { PrinterMode } from './types';
 // acceptAllDevices is used so ANY nearby printer shows in the picker; these
 // services are requested as optional so we can write to whichever the device exposes.
 const PRINTER_SERVICES = [
+  '00001101-0000-1000-8000-00805f9b34fb', // Legacy PeriPeri service UUID used by the earlier printer flow
   '49535343-fe7d-4ae5-8fa9-9fafd205e455', // ISS / ESC-POS (most thermal printers)
   '000018f0-0000-1000-8000-00805f9b34fb', // Generic printer service
+  '0000ff00-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',
+  '0000fff0-0000-1000-8000-00805f9b34fb',
+  '0000ae00-0000-1000-8000-00805f9b34fb',
   '0000180a-0000-1000-8000-00805f9b34fb', // Device Information
   'battery_service',
 ];
@@ -32,7 +37,40 @@ export function isAndroidDevice(): boolean {
 }
 
 export function isWebBluetoothSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'bluetooth' in navigator;
+  return typeof navigator !== 'undefined' &&
+    typeof (navigator as any).bluetooth?.requestDevice === 'function';
+}
+
+export async function findWritablePrinterCharacteristic(server: any): Promise<any | null> {
+  for (const uuid of PRINTER_SERVICES) {
+    try {
+      const service = await server.getPrimaryService(uuid);
+      const characteristics = await service.getCharacteristics();
+      const writable = characteristics.find(
+        (characteristic: any) =>
+          characteristic.properties.write || characteristic.properties.writeWithoutResponse
+      );
+      if (writable) return writable;
+    } catch {
+      // Service is absent or not available to this browser permission.
+    }
+  }
+
+  try {
+    const services = await server.getPrimaryServices();
+    for (const service of services) {
+      const characteristics = await service.getCharacteristics();
+      const writable = characteristics.find(
+        (characteristic: any) =>
+          characteristic.properties.write || characteristic.properties.writeWithoutResponse
+      );
+      if (writable) return writable;
+    }
+  } catch {
+    // The device may not permit enumerating its remaining services.
+  }
+
+  return null;
 }
 
 /**
@@ -53,39 +91,26 @@ export async function connectBluetoothPrinter(): Promise<ConnectedPrinter> {
     });
   } catch (err: any) {
     if (err && err.name === 'NotFoundError') {
-      throw new Error('No printer selected. Tap Connect and choose your printer from the list.');
+      throw new Error(
+        'No Bluetooth LE printer was selected or found. Turn Bluetooth on, keep the printer nearby and discoverable, then try again. Classic Bluetooth (SPP-only) printers are not visible to Web Bluetooth.'
+      );
     }
     throw err;
   }
 
-  const server = await device.gatt.connect();
-  let writeCharacteristic: any = null;
-
-  // Try each known service, then fall back to scanning all services.
-  for (const uuid of PRINTER_SERVICES) {
-    try {
-      const service = await server.getPrimaryService(uuid);
-      const chars = await service.getCharacteristics();
-      for (const char of chars) {
-        if (char.properties.write || char.properties.writeWithoutResponse) {
-          writeCharacteristic = char;
-          break;
-        }
-      }
-    } catch (_) {
-      // service not present, continue
-    }
-    if (writeCharacteristic) break;
+  if (!device.gatt) {
+    throw new Error('The selected device does not support Bluetooth LE printer connections.');
   }
-
+  const server = await device.gatt.connect();
+  const writeCharacteristic = await findWritablePrinterCharacteristic(server);
   if (!writeCharacteristic) {
-    throw new Error('Connected but no writable Bluetooth channel was found on this printer.');
+    device.gatt.disconnect();
+    throw new Error(
+      'The selected printer connected but does not expose a supported writable BLE service. Confirm its BLE printing mode is enabled; Bluetooth Classic (SPP-only) models need a vendor app or print bridge.'
+    );
   }
 
   const name = device.name || 'Bluetooth Printer';
-  device.addEventListener('gattserverdisconnected', () => {
-    // no-op: caller checks connection state before printing
-  });
 
   return { device, writeCharacteristic, name };
 }

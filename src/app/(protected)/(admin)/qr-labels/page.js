@@ -3,8 +3,9 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Package, Search, Printer, Wifi, WifiOff, Settings, Barcode, Camera, Download, Bluetooth, BluetoothConnected, BluetoothOff, Usb, RefreshCw, AlertCircle, CheckCircle2, Zap, Power, Loader2, X, Check, TriangleAlert, HelpCircle } from 'lucide-react';
 import QrCodeImage from '@/components/QrCodeImage';
-import ButtonV2 from '@/components/ButtonV2';
+import Button from '@/components/Button';
 import { errorFromResponse, messageForClientFailure } from '@/lib/client-error';
+import { findWritablePrinterCharacteristic } from '@/lib/printer/bluetooth-bridge';
 
 const EMPTY_LABEL_FIELDS = {
   product_name: true,
@@ -25,19 +26,6 @@ const SPORT_LOGOS = [
   { id: 'reebok', name: 'Reebok', icon: 'Δ' },
   { id: 'none', name: 'None', icon: '✕' },
 ];
-
-const PRINTER_SERVICES = {
-  bluetooth: [
-    '000018f0-0000-1000-8000-00805f9b34fb',
-    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-    '0000180a-0000-1000-8000-00805f9b34fb',
-  ],
-  usb: {
-    classCode: 0x07,
-    subclassCode: 0x01,
-    protocolCode: 0x02,
-  }
-};
 
 function PrinterList({ printers, selectedPrinter, setSelectedPrinter, getConnectionIcon, getStatusIcon, onTestConnection, onRemove }) {
   if (printers.length === 0) {
@@ -160,7 +148,7 @@ export default function QrLabelGeneratorPage() {
   const [previewMode, setPreviewMode] = useState('label');
 
   useEffect(() => {
-    setBluetoothSupported('bluetooth' in navigator);
+    setBluetoothSupported(typeof navigator.bluetooth?.requestDevice === 'function');
     setUsbSupported('usb' in navigator);
 
     fetch('/api/inventory', { cache: 'no-store' })
@@ -223,29 +211,36 @@ export default function QrLabelGeneratorPage() {
     setDiscoveryError('');
     try {
       const device = await navigator.bluetooth.requestDevice({
-        filters: [
-          { services: ['00001101-0000-1000-8000-00805f9b34fb', '000018f0-0000-1000-8000-00805f9b34fb', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000180a-0000-1000-8000-00805f9b34fb'] },
-          { namePrefix: 'PeriPeri' },
-          { namePrefix: 'Peri' },
-          { namePrefix: 'TSL' },
-          { namePrefix: 'Label' },
-          { namePrefix: 'Printer' },
+        acceptAllDevices: true,
+        optionalServices: [
+          '00001101-0000-1000-8000-00805f9b34fb',
+          '000018f0-0000-1000-8000-00805f9b34fb',
+          '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+          '0000ff00-0000-1000-8000-00805f9b34fb',
+          '0000ffe0-0000-1000-8000-00805f9b34fb',
+          '0000fff0-0000-1000-8000-00805f9b34fb',
+          '0000ae00-0000-1000-8000-00805f9b34fb',
+          '0000180a-0000-1000-8000-00805f9b34fb',
+          'battery_service',
         ],
-        optionalServices: ['00001101-0000-1000-8000-00805f9b34fb', '000018f0-0000-1000-8000-00805f9b34fb', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000180a-0000-1000-8000-00805f9b34fb'],
       });
+      if (!device.gatt) {
+        throw new Error(
+          'This device is not available as a Bluetooth LE printer. Web Bluetooth cannot connect to Bluetooth Classic (SPP) printers.'
+        );
+      }
       const gatt = await device.gatt.connect();
-      const services = await gatt.getPrimaryServices();
-      let printerType = 'label';
-      let driver = 'Unknown';
-      for (const service of services) {
-        if (service.uuid.includes('18f0') || service.uuid.includes('180a')) driver = 'ESC/POS';
-        if (service.uuid.includes('49535343')) { driver = 'ESC/POS'; printerType = 'label'; }
-        if (service.uuid === '00001101-0000-1000-8000-00805f9b34fb') { driver = 'TSL (SPP)'; printerType = 'label'; }
+      const writeCharacteristic = await findWritablePrinterCharacteristic(gatt);
+      if (!writeCharacteristic) {
+        device.gatt.disconnect();
+        throw new Error(
+          'This Bluetooth LE device does not expose a writable printer service. Bluetooth Classic (SPP) printers are not supported by Web Bluetooth.'
+        );
       }
       const name = device.name || 'Unknown Printer';
-      if (name.toLowerCase().includes('peri') || name.toLowerCase().includes('tsl')) {
-        printerType = 'label'; driver = 'TSL';
-      }
+      const isPeriPeri = name.toLowerCase().includes('peri') || name.toLowerCase().includes('tsl');
+      const printerType = 'label';
+      const driver = isPeriPeri ? 'TSL over BLE' : 'BLE printer';
       const printerInfo = {
         id: `bt-${device.id}`,
         name: `${name} (Bluetooth)`,
@@ -255,6 +250,7 @@ export default function QrLabelGeneratorPage() {
         connection: 'bluetooth',
         device,
         gatt,
+        writeCharacteristic,
         batteryLevel: null,
       };
       try {
@@ -272,7 +268,7 @@ export default function QrLabelGeneratorPage() {
         setError(`${name} disconnected. Power may be off or out of range.`);
       });
     } catch (err) {
-      if (err.name === 'NotFoundError') setDiscoveryError('No printer selected. Make sure printer is powered on and in pairing mode.');
+      if (err.name === 'NotFoundError') setDiscoveryError('No Bluetooth LE device was selected. Make sure it is powered on and discoverable; Bluetooth Classic devices are not shown by Web Bluetooth.');
       else if (err.name === 'SecurityError') setDiscoveryError('Bluetooth permission denied. Allow Bluetooth access in browser settings.');
       else setDiscoveryError(`Bluetooth error: ${err.message}`);
       console.error('Bluetooth discovery error:', err);
@@ -439,59 +435,18 @@ export default function QrLabelGeneratorPage() {
     }
   };
 
-  // Real Bluetooth printing - writes TSL/ESC/POS to GATT characteristic
-  // PeriPeri specific: uses Bluetooth SPP (Serial Port Profile) UUID 00001101-0000-1000-8000-00805f9b34fb
+  // Real Bluetooth printing - writes TSL/ESC/POS to a BLE GATT characteristic.
   const printViaBluetooth = async (printer, variation, fields, specKeys, sportLogo, copies, type) => {
     if (!printer.gatt?.connected) {
-      await printer.gatt.connect();
+      await printer.device.gatt.connect();
     }
     
     const isPeriPeri = printer.name?.toLowerCase().includes('periperi') || printer.name?.toLowerCase().includes('peri');
-    let writeChar = null;
-    
-    // PeriPeri uses SPP (Serial Port Profile) - standard UUID
-    const periPeriUUIDs = [
-      '00001101-0000-1000-8000-00805f9b34fb',  // Standard SPP (Serial Port Profile)
-      '000018f0-0000-1000-8000-00805f9b34fb',  // Some PeriPeri models
-      '49535343-fe7d-4ae5-8fa9-9fafd205e455',  // ESC/POS
-    ];
-    
-    // First try PeriPeri-specific UUIDs
-    for (const uuid of periPeriUUIDs) {
-      try {
-        const service = await printer.gatt.getPrimaryService(uuid);
-        const chars = await service.getCharacteristics();
-        for (const char of chars) {
-          if (char.properties.write || char.properties.writeWithoutResponse) {
-            writeChar = char;
-            console.log(`Found PeriPeri write characteristic: ${uuid}`);
-            break;
-          }
-        }
-        if (writeChar) break;
-      } catch (e) {
-        // Service not found, try next
-      }
-    }
-    
-    // Fallback: search all services for writable characteristic
-    if (!writeChar) {
-      const services = await printer.gatt.getPrimaryServices();
-      for (const service of services) {
-        const chars = await service.getCharacteristics();
-        for (const char of chars) {
-          if (char.properties.write || char.properties.writeWithoutResponse) {
-            writeChar = char;
-            console.log(`Found writable characteristic on service: ${service.uuid}`);
-            break;
-          }
-        }
-        if (writeChar) break;
-      }
-    }
+    const writeChar = printer.writeCharacteristic ||
+      await findWritablePrinterCharacteristic(printer.device.gatt);
     
     if (!writeChar) {
-      throw new Error('Could not find writable characteristic on PeriPeri printer. Ensure printer is in SPP mode and paired.');
+      throw new Error('Could not find a writable BLE printer characteristic. Bluetooth Classic (SPP) printers are not supported by Web Bluetooth.');
     }
     
     const encoder = new TextEncoder();
@@ -738,7 +693,8 @@ export default function QrLabelGeneratorPage() {
               Printer Connection
             </h3>
             <div className="grid grid-cols-3 gap-2 mb-3">
-              <ButtonV2
+              <Button
+                appearance="modern"
                 onClick={discoverBluetoothPrinters}
                 disabled={isDiscovering || !bluetoothSupported}
                 loading={isDiscovering}
@@ -751,8 +707,9 @@ export default function QrLabelGeneratorPage() {
                 <Bluetooth className="w-5 h-5" />
                 <span className="text-xs font-bold">Bluetooth</span>
                 {!bluetoothSupported && <span className="text-[9px] text-red-500">Unsupported</span>}
-              </ButtonV2>
-              <ButtonV2
+              </Button>
+              <Button
+                appearance="modern"
                 onClick={discoverUsbPrinters}
                 disabled={isDiscovering || !usbSupported}
                 loading={isDiscovering}
@@ -764,8 +721,9 @@ export default function QrLabelGeneratorPage() {
                 <Usb className="w-5 h-5" />
                 <span className="text-xs font-bold">USB</span>
                 {!usbSupported && <span className="text-[9px] text-red-500">Unsupported</span>}
-              </ButtonV2>
-              <ButtonV2
+              </Button>
+              <Button
+                appearance="modern"
                 onClick={addNetworkPrinter}
                 disabled={isDiscovering}
                 loading={isDiscovering}
@@ -776,7 +734,7 @@ export default function QrLabelGeneratorPage() {
               >
                 <Wifi className="w-5 h-5" />
                 <span className="text-xs font-bold">Network</span>
-              </ButtonV2>
+              </Button>
             </div>
             {isDiscovering && <div className="flex items-center gap-2 text-xs text-blue-600 mb-3"><Loader2 className="w-4 h-4 animate-spin" /><span>Discovering printers...</span></div>}
             <PrinterList
@@ -926,7 +884,8 @@ export default function QrLabelGeneratorPage() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-3">
-                <ButtonV2
+                <Button
+                  appearance="modern"
                   onClick={handlePrintLabel}
                   disabled={!selectedPrinter||selectedPrinter.type!=='label'||selectedPrinter.status!=='connected'}
                   variant="primary"
@@ -935,8 +894,9 @@ export default function QrLabelGeneratorPage() {
                 >
                   <Printer className="inline w-4 h-4 mr-1" />
                   Print Label ({copies}x)
-                </ButtonV2>
-                <ButtonV2
+                </Button>
+                <Button
+                  appearance="modern"
                   onClick={handlePrintReceipt}
                   disabled={!selectedPrinter||selectedPrinter.status!=='connected'}
                   variant="success"
@@ -945,7 +905,7 @@ export default function QrLabelGeneratorPage() {
                 >
                   <Download className="inline w-4 h-4 mr-1" />
                   Print Receipt ({copies}x)
-                </ButtonV2>
+                </Button>
               </div>
               {!selectedPrinter && <p className="text-xs text-red-600 bg-red-50 rounded-lg p-2">No printer selected. Connect a printer first.</p>}
               {selectedPrinter&&selectedPrinter.status!=='connected'&&<p className="text-xs text-amber-600 bg-amber-50 rounded-lg p-2">⚠️ {selectedPrinter.name} is {selectedPrinter.status}. Click &quot;Connect&quot; or check power/Bluetooth/USB cable.</p>}

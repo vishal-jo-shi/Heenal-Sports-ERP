@@ -5,13 +5,9 @@ HttpOnly cookies. Neon is the only application database (inventory, bills,
 roles). Passwords are not stored in Neon. Do not add a Supabase database
 connection string or service-role key.
 
-Related screens: `/login` (`src/app/login/page.js`, `LoginPage` at line 13),
-`/forgot-password` (`src/app/forgot-password/page.js`, line 6),
-`/reset-password` (`src/app/reset-password/page.js`, line 6),
-`/auth/callback` (`src/app/auth/callback/route.js`, `GET` at line 4).
-
-Request protection: `src/proxy.js` (`proxy` at line 35). Role checks:
-`src/lib/supabase/require-admin.js` (`getUserAuthorization` at line 19).
+Related screens: `/login`, `/forgot-password`, `/reset-password`, and
+`/auth/callback`. Session protection and authorization are implemented in
+`src/middleware.ts` and `src/lib/supabase/require-admin.js`.
 
 ## Configure sign-in
 
@@ -42,7 +38,10 @@ Configuration → Redirect URLs**, for example
 | Change infrastructure masters | Yes | No |
 | Complete a QR checkout and create a sales bill | Yes | Yes |
 | View/print a sales bill | Any bill | Only bills created by that manager |
-| View sales-bill history, process returns, or view ledger | Yes | No |
+| Search all sales-bill history | Yes | No |
+| View current-day sales bills | Yes | Yes |
+| Process customer returns | Yes | Yes |
+| Process supplier returns or view ledger history | Yes | No |
 
 Hiding a menu item is not the security boundary. APIs reject unauthorized
 roles. Manager QR lookup omits cost and supplier details.
@@ -75,7 +74,4 @@ Never authorize from user-editable Supabase `user_metadata`.
 4. At `/reset-password`, set a password of at least 8 characters, then sign in
    at `/login`.
 
-API handlers: `src/app/api/auth/login/route.js` (`POST`, line 6),
-`src/app/api/auth/logout/route.js` (`POST`, line 4),
-`src/app/api/auth/request-password-reset/route.js` (`POST`, line 4),
-`src/app/api/auth/update-password/route.js` (`POST`, line 8).
+API handlers are under `src/app/api/auth/`.

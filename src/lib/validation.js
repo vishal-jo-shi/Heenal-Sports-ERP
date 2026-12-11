@@ -1,14 +1,19 @@
 import { z } from 'zod';
 
+const positiveIntegerIdQuery = z.string().refine(
+  value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)),
+  'Must be a positive whole-number ID.'
+);
+
 export const inventoryFiltersSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   viewMode: z.enum(['batch', 'variation']).default('batch'),
   search: z.string().trim().max(100).optional(),
   sku: z.string().trim().max(50).optional(),
-  brandId: z.string().uuid().optional(),
-  categoryId: z.string().uuid().optional(),
-  subcategoryId: z.string().uuid().optional(),
-  locationId: z.string().uuid().optional(),
+  brandId: positiveIntegerIdQuery.optional(),
+  categoryId: positiveIntegerIdQuery.optional(),
+  subcategoryId: positiveIntegerIdQuery.optional(),
+  locationId: positiveIntegerIdQuery.optional(),
   stockStatus: z.enum(['in-stock', 'low-stock', 'out-of-stock']).optional(),
 });
 
@@ -112,7 +117,11 @@ export function validateQuery(schema) {
     const params = Object.fromEntries(searchParams.entries());
     const result = schema.safeParse(params);
     if (!result.success) {
-      return { error: result.error.flatten().fieldErrors, status: 400 };
+      const fieldErrors = result.error.flatten().fieldErrors;
+      const message = Object.entries(fieldErrors)
+        .flatMap(([field, messages]) => messages.map(detail => `${field}: ${detail}`))
+        .join(' ');
+      return { error: message || 'Invalid query parameters.', status: 400 };
     }
     return { data: result.data };
   };

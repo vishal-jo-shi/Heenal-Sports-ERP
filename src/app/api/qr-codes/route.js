@@ -25,10 +25,15 @@ export async function GET(request) {
     }
 
     const qrCode = searchParams.get("qr_code") || searchParams.get("legacyBarcode") || "";
+    const locationValue = searchParams.get("location_id");
+    const locationId = locationValue ? Number(locationValue) : null;
+    if (locationValue && (!Number.isSafeInteger(locationId) || locationId < 1)) {
+      return Response.json({ error: "Choose a valid selling location." }, { status: 400 });
+    }
     if (!qrCode.trim()) {
       return Response.json({ error: "Provide a numeric variation QR code to look up." }, { status: 400 });
     }
-    const item = await getQrCodeDetails(qrCode, { includeCost: !isManager });
+    const item = await getQrCodeDetails(qrCode, { includeCost: !isManager, locationId });
     if (!item) {
       return Response.json({ error: "Variation QR code not found." }, { status: 404 });
     }

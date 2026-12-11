@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Button from "@/components/Button";
-import { TableSkeleton, PageHeaderSkeleton, CardSkeleton } from '@/components/Skeleton';
+import { TableBodySkeleton } from '@/components/Skeleton';
 
 export default function MasterRegistriesConsole() {
   const router = useRouter();
@@ -326,17 +326,8 @@ export default function MasterRegistriesConsole() {
         </div>
                     {/* RIGHT COLUMN PANEL: LIVE ACTIVE REGISTRY DATA MATRIX VIEWER */}
         <div className="bg-white border rounded-xl overflow-hidden shadow-2xs md:col-span-2">
-          {loading ? (
-            <div className="p-6">
-              <PageHeaderSkeleton />
-              <CardSkeleton lines={2} />
-              <div className="mt-4">
-                <TableSkeleton rows={5} columns={4} />
-              </div>
-            </div>
-          ) : (
-            <div className="overflow-x-auto text-xs">
-              <table className="w-full text-left">
+          <div className="overflow-x-auto text-xs">
+            <table className="w-full text-left">
                 <thead className="bg-gray-50 font-black uppercase text-gray-500 border-b">
                   {activeTab === 'BRAND' && (
                     <tr>
@@ -372,6 +363,14 @@ export default function MasterRegistriesConsole() {
                     </tr>
                   )}
                 </thead>
+                {loading ? (
+                  <TableBodySkeleton
+                    rows={5}
+                    columns={activeTab === 'LOCATION' ? 5 : 4}
+                    className="divide-y text-gray-800 font-medium"
+                    cellClassName="p-3"
+                  />
+                ) : (
                 <tbody className="divide-y text-gray-800 font-medium">
                   {activeTab === 'BRAND' && dataGrid.brands.map(b => (
                     <tr key={b.id} className="hover:bg-gray-50/50">
@@ -386,7 +385,7 @@ export default function MasterRegistriesConsole() {
                   ))}
                   {activeTab === 'LOCATION' && dataGrid.locations.map(l => (
                     <tr key={l.id} className="hover:bg-gray-50/50">
-                      <td className="p-3 font-mono font-bold text-blue-600 bg-gray-50/50">{l.unique_location_code}</td>
+                      <td className="p-3 font-mono font-bold text-blue-600 bg-gray-50/50">{l.location_code || '—'}</td>
                       <td className="p-3 text-gray-700">{l.parent_location_id === null ? 'Warehouse / counter' : 'Sub-location'}</td>
                       <td className="p-3 font-semibold text-gray-900">{l.location_name}</td>
                       <td className="p-3 text-gray-500">{l.parent_location_name || '—'}</td>
@@ -419,9 +418,9 @@ export default function MasterRegistriesConsole() {
                     </tr>
                   ))}
                 </tbody>
+                )}
               </table>
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { validateManualQrCode, assertQrCodeAvailable } from "@/lib/variation-qr";
+import { convertToBaseUnits, normalizeBaseUnit, normalizePackOptions } from "./units";
 
 export async function getPaginatedProducts(
   page = 1,
@@ -18,6 +19,7 @@ export async function getPaginatedProducts(
     FROM products p
     JOIN variations v ON p.id = v.product_id
     LEFT JOIN batches b ON v.id = b.variation_id
+    LEFT JOIN batches origin_batch ON origin_batch.id = b.origin_batch_id
     LEFT JOIN location_master lm ON b.location_id = lm.id
     LEFT JOIN location_master parent_lm ON parent_lm.id = lm.parent_location_id
     LEFT JOIN brand_master bm ON p.brand_id = bm.id
@@ -40,6 +42,7 @@ export async function getPaginatedProducts(
       `bm.brand_name ILIKE ${parameter}`,
       `v.sku ILIKE ${parameter}`,
       `lm.unique_location_code ILIKE ${parameter}`,
+      `lm.location_code ILIKE ${parameter}`,
       `lm.location_name ILIKE ${parameter}`,
       `parent_lm.location_name ILIKE ${parameter}`,
       `cm.category_name ILIKE ${parameter}`,
@@ -48,6 +51,7 @@ export async function getPaginatedProducts(
     if (includePurchasingDetails) {
       searchableColumns.push(
         `b.batch_number ILIKE ${parameter}`,
+        `origin_batch.batch_number ILIKE ${parameter}`,
         `b.supplier_manufacturer ILIKE ${parameter}`
       );
     }
@@ -107,16 +111,20 @@ export async function getPaginatedProducts(
       p.id AS product_id,
       p.product_name,
       p.brand_id,
+      p.shared_specs,
+      p.has_variable_prices,
+      p.default_selling_price,
       bm.brand_name,
       v.id AS variant_id,
       v.sku,
       v.qr_code,
+      v.base_unit,
       v.specs,
       p.category_id,
       p.subcategory_id,
       b.id AS batch_id,
       NULL::integer AS batch_count,
-      b.batch_number,
+      COALESCE(origin_batch.batch_number, b.batch_number) AS batch_number,
       b.supplier_manufacturer,
       b.received_date,
       b.dates_meta,
@@ -127,9 +135,8 @@ export async function getPaginatedProducts(
       b.mrp,
       NULL::numeric AS max_mrp,
       b.location_id,
-      lm.unique_location_code,
-      CASE WHEN parent_lm.id IS NULL THEN lm.location_name
-           ELSE parent_lm.location_name || ' / ' || lm.location_name END AS location_display,
+      lm.location_code AS unique_location_code,
+      lm.location_code AS location_display,
       cm.category_name,
       scm.subcategory_name
     ${fromClause}
@@ -138,10 +145,14 @@ export async function getPaginatedProducts(
       p.id AS product_id,
       p.product_name,
       p.brand_id,
+      p.shared_specs,
+      p.has_variable_prices,
+      p.default_selling_price,
       bm.brand_name,
       v.id AS variant_id,
       v.sku,
       v.qr_code,
+      v.base_unit,
       v.specs,
       p.category_id,
       p.subcategory_id,
@@ -158,13 +169,8 @@ export async function getPaginatedProducts(
       MIN(b.mrp) AS mrp,
       MAX(b.mrp) AS max_mrp,
       NULL::integer AS location_id,
-      STRING_AGG(DISTINCT lm.unique_location_code, ', ' ORDER BY lm.unique_location_code) AS unique_location_code,
-      STRING_AGG(
-        DISTINCT CASE WHEN parent_lm.id IS NULL THEN lm.location_name
-                      ELSE parent_lm.location_name || ' / ' || lm.location_name END,
-        ', ' ORDER BY CASE WHEN parent_lm.id IS NULL THEN lm.location_name
-                           ELSE parent_lm.location_name || ' / ' || lm.location_name END
-      ) AS location_display,
+      STRING_AGG(DISTINCT lm.location_code, ', ' ORDER BY lm.location_code) AS unique_location_code,
+      STRING_AGG(DISTINCT lm.location_code, ', ' ORDER BY lm.location_code) AS location_display,
       cm.category_name,
       scm.subcategory_name
     ${fromClause}
@@ -172,8 +178,10 @@ export async function getPaginatedProducts(
 
   const groupByClause = viewMode === "variation"
     ? `GROUP BY
-         p.id, p.product_name, p.brand_id, bm.brand_name,
+         p.id, p.product_name, p.brand_id, p.shared_specs,
+         p.has_variable_prices, p.default_selling_price, bm.brand_name,
          v.id, v.sku, v.qr_code, v.specs, v.selling_price,
+         v.base_unit,
          p.category_id, p.subcategory_id, cm.category_name, scm.subcategory_name`
     : "";
   const orderBy = viewMode === "batch"
@@ -231,12 +239,12 @@ export async function registerNewProduct(data) {
     throw new Error("A valid shipment entry is required.");
   }
 
-  const quantity = Number(data.quantity);
+  const enteredQuantity = Number(data.quantity);
   const costPrice = Number(data.cost_price);
   const mrp = Number(data.mrp);
   const batchNumber = String(data.batch_number || "").trim().toUpperCase();
   const supplier = String(data.supplier_manufacturer || "").trim();
-  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+  if (!Number.isSafeInteger(enteredQuantity) || enteredQuantity < 1) {
     throw new Error("Quantity must be a positive whole number.");
   }
   if (!Number.isFinite(costPrice) || costPrice < 0 || !Number.isFinite(mrp) || mrp < 0) {
@@ -286,25 +294,59 @@ export async function registerNewProduct(data) {
 
       const createdByEmail = typeof data.created_by_email === "string" ? data.created_by_email.trim().toLowerCase() : null;
       const productResult = await client.query(
-        `INSERT INTO products (product_name, brand_id, category_id, subcategory_id, created_by_email, updated_by_email)
-         VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
-        [productName, brandId, categoryId, subcategoryId, createdByEmail]
+        `INSERT INTO products (
+           product_name, brand_id, category_id, subcategory_id,
+           has_variable_prices, default_selling_price, created_by_email, updated_by_email
+         )
+         VALUES ($1, $2, $3, $4, FALSE, $5, $6, $6)
+         RETURNING id`,
+        [productName, brandId, categoryId, subcategoryId, sellingPrice, createdByEmail]
       );
       const qrCode = validateManualQrCode(data.qr_code);
       await assertQrCodeAvailable(client, qrCode);
+      const baseUnit = normalizeBaseUnit(data.base_unit || "units");
       const variationResult = await client.query(
-        `INSERT INTO variations (product_id, sku, qr_code, selling_price, specs, created_by_email, updated_by_email)
-         VALUES ($1, $2, $3, $4, $5, $6, $6)
+        `INSERT INTO variations (product_id, sku, qr_code, selling_price, base_unit, specs, created_by_email, updated_by_email)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
          RETURNING id, qr_code`,
-        [productResult.rows[0].id, sku, qrCode, sellingPrice, JSON.stringify(data.specs || {}), createdByEmail]
+        [productResult.rows[0].id, sku, qrCode, sellingPrice, baseUnit, JSON.stringify(data.specs || {}), createdByEmail]
       );
       variantId = variationResult.rows[0].id;
+      const packOptions = normalizePackOptions(data.pack_options);
+      for (const option of packOptions) {
+        await client.query(
+          `INSERT INTO variation_pack_options (
+             variation_id, pack_name, units_per_pack, selling_price
+           ) VALUES ($1, $2, $3, $4)`,
+          [variantId, option.pack_name, option.units_per_pack, option.selling_price]
+        );
+      }
     } else {
       variantId = Number(data.variant_id);
       if (!Number.isSafeInteger(variantId) || variantId < 1) {
         throw new Error("Select an existing product SKU before processing stock.");
       }
     }
+
+    const packageOptionId = data.pack_option_id ? Number(data.pack_option_id) : null;
+    let unitsPerReceivedUnit = 1;
+    if (packageOptionId !== null) {
+      if (!Number.isSafeInteger(packageOptionId) || packageOptionId < 1) {
+        throw new Error("Choose a valid receiving pack option.");
+      }
+      const packageOption = await client.query(
+        `SELECT units_per_pack
+         FROM variation_pack_options
+         WHERE id = $1 AND variation_id = $2 AND is_active = TRUE
+         FOR SHARE`,
+        [packageOptionId, variantId]
+      );
+      if (packageOption.rowCount !== 1) {
+        throw new Error("The selected pack option is not active for this variation.");
+      }
+      unitsPerReceivedUnit = Number(packageOption.rows[0].units_per_pack);
+    }
+    const quantity = convertToBaseUnits(enteredQuantity, unitsPerReceivedUnit);
 
     const resolvedLocationId = Number(data.location_id);
     if (!Number.isSafeInteger(resolvedLocationId) || resolvedLocationId < 1) {
@@ -372,6 +414,13 @@ export async function updateInventoryRecord(data) {
   const actingUserEmail = typeof data?.updated_by_email === "string" ? data.updated_by_email.trim().toLowerCase() : null;
 
   return db.transaction(async (client) => {
+    const productPricing = await client.query(
+      "SELECT has_variable_prices FROM products WHERE id = $1 FOR UPDATE",
+      [productId]
+    );
+    if (productPricing.rowCount !== 1) throw new Error("Product was not found.");
+    const hasVariablePrices = productPricing.rows[0].has_variable_prices;
+
     const subcategory = await client.query(
       "SELECT id FROM subcategory_master WHERE id = $1 AND category_id = $2",
       [subcategoryId, categoryId]
@@ -394,6 +443,15 @@ export async function updateInventoryRecord(data) {
       [productName, brandId, categoryId, subcategoryId, actingUserEmail, productId]
     );
     if (productUpdate.rowCount !== 1) throw new Error("Product was not found.");
+    if (!hasVariablePrices) {
+      await client.query(
+        `UPDATE products
+         SET default_selling_price = $1, updated_by_email = $2,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3`,
+        [sellingPrice, actingUserEmail, productId]
+      );
+    }
 
     if (qrCode !== null) {
       await assertQrCodeAvailable(client, qrCode, { excludeVariationId: variantId });
@@ -409,6 +467,15 @@ export async function updateInventoryRecord(data) {
           [sku, JSON.stringify(data.specs || {}), sellingPrice, actingUserEmail, variantId, productId]
         );
     if (variationUpdate.rowCount !== 1) throw new Error("Product SKU was not found.");
+    if (!hasVariablePrices) {
+      await client.query(
+        `UPDATE variations
+         SET selling_price = $1, updated_by_email = $2,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE product_id = $3`,
+        [sellingPrice, actingUserEmail, productId]
+      );
+    }
 
     if (batchId !== null) {
       const costPrice = Number(data.cost_price);

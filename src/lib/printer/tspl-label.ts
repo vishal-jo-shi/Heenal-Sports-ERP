@@ -15,6 +15,8 @@ const DEFAULT_POS: Record<string, { x: number; y: number }> = {
   brand_name: { x: 16, y: 36 },
   sku: { x: 16, y: 56 },
   specifications: { x: 16, y: 76 },
+  custom_text: { x: 16, y: 112 },
+  location: { x: 16, y: 132 },
   starting_price: { x: 16, y: 152 },
   available_qty: { x: 200, y: 152 },
   qr_code: { x: 280, y: 42 },
@@ -25,6 +27,8 @@ const DEFAULT_STYLES: Record<string, LabelFieldStyle> = {
   brand_name: { fontSize: 11, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
   sku: { fontSize: 11, fontFamily: 'mono', bold: false, italic: false, underline: false, padding: 2 },
   specifications: { fontSize: 10, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
+  custom_text: { fontSize: 10, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
+  location: { fontSize: 10, fontFamily: 'mono', bold: true, italic: false, underline: false, padding: 2 },
   starting_price: { fontSize: 13, fontFamily: 'sans', bold: true, italic: false, underline: false, padding: 2 },
   available_qty: { fontSize: 11, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
   qr_code: { fontSize: 10, fontFamily: 'mono', bold: true, italic: false, underline: false, padding: 2, qrSize: 80 },
@@ -54,7 +58,7 @@ function mapTsplFont(fontSize: number): { font: string; xm: number; ym: number; 
 }
 
 function pushStyledText(lines: string[], x: number, y: number, rawText: string, style: LabelFieldStyle) {
-  const safeText = rawText.replace(/"/g, "'");
+  const safeText = rawText.replace(/[\r\n]+/g, ' ').replace(/"/g, "'");
   if (!safeText) return;
   const { font, xm, ym, charW, charH } = mapTsplFont(style.fontSize);
 
@@ -111,6 +115,10 @@ export function buildLabelTspl(
       pushStyledText(lines, x, y, String(item.brandName), st);
     } else if (field === 'sku') {
       pushStyledText(lines, x, y, String(item.sku), st);
+    } else if (field === 'custom_text' && item.customText) {
+      pushStyledText(lines, x, y, String(item.customText).slice(0, 80), st);
+    } else if (field === 'location' && item.location) {
+      pushStyledText(lines, x, y, `Location: ${String(item.location)}`, st);
     } else if (field === 'specifications') {
       if (item.specs && Object.keys(item.specs).length > 0) {
         const enabled =

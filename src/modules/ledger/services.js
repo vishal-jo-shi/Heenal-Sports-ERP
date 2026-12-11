@@ -43,7 +43,7 @@ export async function processTransaction(qrCode, type, options = {}) {
 
   return db.transaction(async (client) => {
     const variationResult = await client.query(
-      `SELECT v.id AS variation_id, v.qr_code, v.sku, v.specs, v.product_id,
+      `SELECT v.id AS variation_id, v.qr_code, v.sku, v.specs, v.product_id, v.base_unit,
               v.selling_price, p.product_name, COALESCE(bm.brand_name, 'Unknown') AS brand_name
        FROM variations v
        JOIN products p ON p.id = v.product_id
@@ -58,17 +58,29 @@ export async function processTransaction(qrCode, type, options = {}) {
     const variation = variationResult.rows[0];
 
     if (type === "SUPPLIER_RETURN") {
+      const locationId = Number(options.location_id);
+      if (!Number.isSafeInteger(locationId) || locationId < 1) {
+        return { error: "Choose the location the supplier return will leave from." };
+      }
+      const location = await client.query(
+        "SELECT id FROM location_master WHERE id = $1 AND parent_location_id IS NOT NULL",
+        [locationId]
+      );
+      if (location.rowCount !== 1) return { error: "Choose a valid stock sub-location." };
       const batches = await client.query(
-        `SELECT id AS batch_id, batch_number, on_hand_qty, cost_price, mrp
-         FROM batches
-         WHERE variation_id = $1 AND on_hand_qty > 0
-         ORDER BY received_date, created_at, id
-         FOR UPDATE`,
-        [variation.variation_id]
+        `SELECT b.id AS batch_id,
+                COALESCE(origin.batch_number, b.batch_number) AS batch_number,
+                b.on_hand_qty, b.cost_price, b.mrp
+         FROM batches b
+         LEFT JOIN batches origin ON origin.id = b.origin_batch_id
+         WHERE b.variation_id = $1 AND b.location_id = $2 AND b.on_hand_qty > 0
+         ORDER BY b.received_date, b.created_at, b.id
+         FOR UPDATE OF b`,
+        [variation.variation_id, locationId]
       );
       const availableQty = batches.rows.reduce((sum, batch) => sum + Number(batch.on_hand_qty), 0);
       if (availableQty < quantity) {
-        return { error: `Only ${availableQty} unit(s) of ${variation.sku} are in stock to return.` };
+        return { error: `Only ${availableQty} ${variation.base_unit || "base unit"}(s) of ${variation.sku} are in stock to return.` };
       }
 
       let remaining = quantity;
@@ -87,7 +99,7 @@ export async function processTransaction(qrCode, type, options = {}) {
         );
         remaining -= returnedQty;
       }
-      return { success: true, quantity };
+      return { success: true, quantity, base_unit: variation.base_unit || "units" };
     }
 
     const invoiceNumber = String(options.invoice_number || "").trim();
@@ -108,7 +120,8 @@ export async function processTransaction(qrCode, type, options = {}) {
          l.product_name_snapshot AS product_name, l.brand_snapshot AS brand_name,
          l.sku_snapshot AS sku, l.specs_snapshot AS specs,
          l.batch_number_snapshot AS batch_number, l.cost_price_snapshot AS cost_price,
-         l.selling_price, l.mrp_snapshot AS mrp, l.variation_id, l.product_id
+         l.base_unit_selling_price_snapshot AS selling_price,
+         l.mrp_snapshot AS mrp, l.variation_id, l.product_id
        FROM sales_invoice_lines l
        WHERE l.invoice_id = $1 AND l.variation_id = $2
          AND l.returned_quantity < l.quantity
@@ -129,26 +142,77 @@ export async function processTransaction(qrCode, type, options = {}) {
       if (remaining === 0) break;
       const lineRemaining = Number(line.quantity) - Number(line.returned_quantity);
       const returnedQty = Math.min(remaining, lineRemaining);
-      if (!line.batch_id) {
-        throw new Error(`The original batch for invoice line ${line.invoice_line_id} is unavailable.`);
-      }
-      await client.query(
-        "UPDATE batches SET on_hand_qty = on_hand_qty + $1 WHERE id = $2",
-        [returnedQty, line.batch_id]
+      const allocations = await client.query(
+        `SELECT allocation.id, allocation.batch_id, allocation.quantity,
+                allocation.returned_quantity,
+                COALESCE(origin.batch_number, batch.batch_number) AS batch_number,
+                batch.cost_price, batch.mrp
+         FROM sales_invoice_line_allocations allocation
+         JOIN batches batch ON batch.id = allocation.batch_id
+         LEFT JOIN batches origin ON origin.id = batch.origin_batch_id
+         WHERE allocation.invoice_line_id = $1
+         ORDER BY allocation.id
+         FOR UPDATE OF allocation, batch`,
+        [line.invoice_line_id]
       );
+      if (allocations.rowCount > 0) {
+        let allocationRemaining = returnedQty;
+        for (const allocation of allocations.rows) {
+          if (!allocationRemaining) break;
+          const allocationReturnable = Number(allocation.quantity) - Number(allocation.returned_quantity);
+          if (allocationReturnable <= 0) continue;
+          const allocationReturnQty = Math.min(allocationRemaining, allocationReturnable);
+          await client.query(
+            "UPDATE batches SET on_hand_qty = on_hand_qty + $1 WHERE id = $2",
+            [allocationReturnQty, allocation.batch_id]
+          );
+          await client.query(
+            `UPDATE sales_invoice_line_allocations
+             SET returned_quantity = returned_quantity + $1
+             WHERE id = $2`,
+            [allocationReturnQty, allocation.id]
+          );
+          await addReturnLedgerEntry(
+            client,
+            {
+              ...line,
+              qr_code: variation.qr_code,
+              batch_id: allocation.batch_id,
+              batch_number: allocation.batch_number,
+              cost_price: allocation.cost_price,
+              mrp: allocation.mrp
+            },
+            type,
+            allocationReturnQty,
+            line.invoice_line_id
+          );
+          allocationRemaining -= allocationReturnQty;
+        }
+        if (allocationRemaining > 0) {
+          throw new Error(`The batch allocation history for invoice line ${line.invoice_line_id} is incomplete.`);
+        }
+      } else {
+        if (!line.batch_id) {
+          throw new Error(`The original batch for invoice line ${line.invoice_line_id} is unavailable.`);
+        }
+        await client.query(
+          "UPDATE batches SET on_hand_qty = on_hand_qty + $1 WHERE id = $2",
+          [returnedQty, line.batch_id]
+        );
+        await addReturnLedgerEntry(
+          client,
+          { ...line, qr_code: variation.qr_code, batch_id: line.batch_id },
+          type,
+          returnedQty,
+          line.invoice_line_id
+        );
+      }
       await client.query(
         `UPDATE sales_invoice_lines
          SET returned_quantity = returned_quantity + $1,
              returned_at = CASE WHEN returned_quantity + $1 = quantity THEN CURRENT_TIMESTAMP ELSE returned_at END
          WHERE id = $2`,
         [returnedQty, line.invoice_line_id]
-      );
-      await addReturnLedgerEntry(
-        client,
-        { ...line, qr_code: variation.qr_code, batch_id: line.batch_id },
-        type,
-        returnedQty,
-        line.invoice_line_id
       );
       remaining -= returnedQty;
     }
@@ -170,6 +234,6 @@ export async function processTransaction(qrCode, type, options = {}) {
       [invoiceResult.rows[0].id]
     );
 
-    return { success: true, quantity };
+    return { success: true, quantity, base_unit: variation.base_unit || "units" };
   });
 }

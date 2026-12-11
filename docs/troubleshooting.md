@@ -1,143 +1,145 @@
 # Troubleshooting
 
-## Database schema
+## Database initialization or request failures
 
-The application expects the PostgreSQL schema documented in
-[`SCHEMA.md`](./SCHEMA.md). Product brands
-are stored only as `products.brand_id` references to `brand_master.id`; do not
-re-add a `products.brand_name` column. Inventory and catalog queries join the
-brand master to display the name, and ledger transactions copy that name into
-`transactions.brand_snapshot`.
+The live schema bootstrap is in `src/lib/db.js`; see
+[Database schema](./SCHEMA.md). When a database-backed request fails:
 
-Each product can also be assigned a subcategory from `subcategory_master`.
-Every subcategory belongs to one row in `category_master`, and the product
-stores its main category and subcategory IDs. The product form only offers
-subcategories belonging to its selected main category, and the API validates
-that relationship before saving.
+1. Read the server log for `Schema Verification Error`, the endpoint error, and
+   the PostgreSQL error detail.
+2. Verify `DATABASE_URL` points to the intended Neon database and is valid.
+3. Ensure the database role can create/alter tables, constraints, and indexes
+   during schema initialization.
+4. Confirm the relevant master data exists and is active.
+5. After correcting the configuration or permissions, retry the request. The
+   bootstrap uses a transaction, so a failed initialization should not leave
+   a partial schema upgrade.
 
-The first database query runs the idempotent schema check in `src/lib/db.js`.
-When it finds the legacy `products.brand_name` column, the check copies distinct
-brand names into `brand_master`, fills missing `products.brand_id` references,
-and drops the redundant column. If an older `batches.location` text column is
-present, its values are mapped to `location_master` and `batches.location_id`.
-The live schema uses only `batches.location_id`. Location masters are
-hierarchical: a top-level warehouse/counter contains sub-locations such as
-aisles, shelves, racks, and bins. Existing flat location rows are migrated to
-children of their former facility, preserving `batches.location_id`. The first
-legacy "Main Warehouse" and "Front Showroom" locations are named "Central
-Warehouse Node" and "Front Retail Showroom Counter"; these top-level locations
-are seeded if missing. Stock receiving assigns stock to an existing sub-location,
-and dashboard location filters can use either a whole parent or one child.
+Do not add obsolete columns such as `products.brand_name` or
+`batches.location` as a workaround; the current model uses master-table
+relations.
 
-Products can optionally reference `subcategory_master` through
-`products.subcategory_id`. Each subcategory belongs to a main category, and new
-product creation requires choosing a subcategory that belongs to the selected
-category. If the subcategory menu is empty, add a subcategory under that main
-category in the Infrastructure Masters screen. The idempotent setup SQL for
-Neon is [`sql/add-subcategory.sql`](./sql/add-subcategory.sql); sample sports
-category rows are optional and available in
-[`sql/seed-sports-categories.sql`](./sql/seed-sports-categories.sql).
-For a manual upgrade of the flat location master, run
-[`sql/add-location-hierarchy.sql`](./sql/add-location-hierarchy.sql).
+Optional/manual scripts are in `docs/sql/`. They are not a complete ordered
+migration set. Normal installations use the application bootstrap. See the
+[Development guide](../DEVELOPMENT.md#2-database-and-migrations).
 
-Checkout uses `variations.selling_price` as the shared price for every batch of
-a variation. `batches.cost_price` and `batches.mrp` remain batch-specific and
-are captured as historical snapshots on sales and ledger entries. The checkout
-does not accept a per-sale price override. The historical table names
-`sales_invoices` and `sales_invoice_lines` remain internal; the checkout and
-printed document are presented as a sales bill, not a GST tax invoice. New bill
-numbers use the `BILL-YYYY-NNNNNN` format.
+## Authentication and roles
 
-New variation QR codes are randomly generated numeric strings (11 digits
-initially, with longer values available if collisions occur). The application
-checks for an existing value while holding a transaction-level lock, and the
-unique index on `variations.qr_code` provides a final database-level guard.
-Existing QR codes are not changed, preserving already printed labels.
+- **Redirect to `/login`:** Sign in again. Confirm the Supabase session is
+  valid and that the production callback URL is allow-listed in Supabase.
+- **Staff account has no access:** Confirm the Supabase account exists and is
+  active. For non-primary staff, check the normalized email, `admin` or
+  `manager` role, and `is_active = TRUE` in `app_user_roles`.
+- **Password setup link fails:** Request a fresh link and confirm the exact
+  `/auth/callback` URL is configured as a Supabase redirect URL.
+- **Database/auth service unavailable:** Check server logs and environment
+  variables. The application requires `DATABASE_URL`,
+  `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
+  `ADMIN_EMAIL`.
 
-For a manual Neon setup, run
-[`sql/add-invoices-and-selling-price.sql`](./sql/add-invoices-and-selling-price.sql)
-to add sales-bill and snapshot fields, then
-[`sql/move-selling-price-to-variations.sql`](./sql/move-selling-price-to-variations.sql)
-to initialize each variation from its newest legacy batch (legacy selling price
-when positive, otherwise MRP) and remove the obsolete batch selling-price
-column. The application performs the equivalent idempotent migration during
-schema initialization. Receiving stock requires selecting an existing location
-from `location_master`; create or maintain locations in Infrastructure Masters.
+See [Staff authentication](./STAFF_AUTH.md) for role setup.
 
-Sales are finalized from QR checkout. A variation QR identifies the SKU variant;
-quantity is tracked in batches rather than as a separate serialized row per
-physical item. Checkout creates sales-bill lines, decrements batch quantities,
-and writes matching ledger rows atomically. Customer returns are recorded as
-`RETURN` and restock the original batch; supplier returns are `SUPPLIER_RETURN`
-and remove quantity from stock. If checkout fails, it should leave no partial
-sale or stock change. Check the application log for `Sales invoice creation failed`
-and the database error.
+## Inventory dashboard and filters
 
-Phone-camera QR scanning requires camera permission and a secure context
-(HTTPS, or localhost during development). Typed input and USB scanners continue
-to work without camera access.
+The dashboard calls `GET /api/inventory`. If the request fails, inspect the
+browser Network panel for the response status and payload, then check the
+server log for the inventory endpoint error.
 
-The dashboard's QR label preview uses a 50 × 25 mm print size, with one sticker
-per print page for compatible label printers. Keep optional text fields concise;
-long text is clipped to prevent overflowing the physical label.
+- **400 response:** Check query values such as `page`, `viewMode`,
+  `locationId`, category/brand IDs, and stock status. IDs must identify valid
+  records; pagination must be a positive whole number.
+- **500 response:** Check the server-side database error and schema state.
+- **No results:** Clear filters one at a time; confirm a child location has
+  stock and that category/subcategory values match the product.
+- **Variation totals differ by location:** The active location filter limits
+  the batches included in the aggregate.
 
-## Finding an earlier sales bill
+The `locationId` filter can refer to a parent or a child location. Inventory
+display uses the child sub-location code; location selectors include parent
+context.
 
-Open **Sales Bills** from the navigation to search bill number, product, brand,
-SKU, or variation QR. Search results are paginated; **View / print** opens the
-full bill details and print action.
+## Base units, packs, and stock quantities
 
-To add the subcategory table and product relation to the existing Neon database,
-run [`sql/add-subcategory.sql`](./sql/add-subcategory.sql) in the Neon SQL
-Editor. The application bootstrap also creates these objects if they are
-missing, but the SQL migration is provided for explicit database setup.
+The system stores inventory in each variation's base unit, not in sealed
+packages. Pack quantities are converted to base units for receiving,
+transfers, checkout, and returns.
 
-If a database request fails after a schema change:
+- **Pack option missing:** Verify the option is active and belongs to the
+  selected variation.
+- **Quantity conversion rejected:** Quantity and pack multiplier must be
+  positive whole numbers. Confirm the requested base-unit total is within the
+  supported stock limit.
+- **Pack sale total differs from expectation:** A configured pack price is
+  the total price for one pack. When blank, the sale price is base-unit price
+  multiplied by pack size.
+- **Existing quantity appears wrong after changing the unit label:** Changing
+  a base-unit label does not convert stock. Reconcile all batch quantities to
+  the chosen unit before enabling pack options.
+- **Insufficient stock at checkout:** Confirm available base units at the
+  selected sub-location. A sale can use multiple FIFO batches at that
+  location, but cannot draw stock from other locations.
+- **Wrong bill/return quantity:** Bill selling quantity is the number of
+  selected selling units; stock, returnable quantity, and allocation history
+  are base units.
 
-1. Check the application server log for `Schema Verification Error` and the
-   PostgreSQL error immediately following it.
-2. Verify `DATABASE_URL` points to the intended database and that its role can
-   create/alter tables and indexes during the initial schema check.
-3. Compare the database tables and foreign keys with the documented schema.
-4. Restart the application after correcting database configuration so a failed
-   schema initialization can be retried.
+## QR checkout, bills, and returns
 
-Do not manually restore removed `products.brand_name` or `batches.location`
-columns to work around a query error. Update the affected query to use the
-corresponding master-table join instead.
+- **QR not found:** Confirm the code is the numeric variation QR and that the
+  variation still exists. Pack options do not have separate QRs.
+- **Phone camera cannot start:** Allow camera access and use HTTPS in
+  deployment (localhost is permitted for development). Typed QR input and USB
+  scanners do not need camera permission.
+- **Sale rejected for insufficient stock:** Refresh checkout and confirm the
+  selected selling location and available base-unit quantity. Another sale
+  may have consumed stock after the initial scan.
+- **Checkout fails:** It should not partially create a bill or decrement
+  stock. Check the server log for `Sales invoice creation failed` and the
+  database error before retrying.
+- **Customer return rejected:** Use the original sales bill/variation and
+  enter no more than the remaining returnable base-unit quantity.
+- **Supplier return rejected:** Only Admins can process supplier returns;
+  verify the selected location has available stock.
+- **Cannot delete a batch/variation:** Deletion is blocked when historical
+  sales, returns, transfers, or allocation references need it.
 
-## Dashboard inventory search and filters
+## Printer connection
 
-The dashboard requests `/api/inventory` with URL query parameters:
+The protected application has a shared browser printer context and top-bar
+printer control. The app scans for Bluetooth Low Energy (BLE) devices, not
+Bluetooth Classic/SPP devices. The connection can persist across protected
+page navigation, subject to browser and device support.
 
-| Parameter | Purpose |
-| --- | --- |
-| `search` | Matches product, brand, SKU, batch, supplier, location code, category, or subcategory |
-| `sku` | Partial SKU match |
-| `brandId` | Exact `brand_master.id` |
-| `categoryId` | Exact `category_master.id` |
-| `subcategoryId` | Exact `subcategory_master.id` |
-| `locationId` | Exact `location_master.id` |
-| `stockStatus` | `in-stock`, `low-stock`, or `out-of-stock` |
-| `page` | One-based result page |
-| `viewMode` | `batch` (one row per batch) or `variation` (one row per variation, quantities summed across batches) |
+- **Printer not supported:** Use Chrome on Windows or Android with Bluetooth
+  enabled and open the app over HTTPS or localhost. iPhone Safari does not
+  support Web Bluetooth, so it cannot connect to the printer directly.
+- **Printer does not appear:** Turn it on and enable its BLE/discovery mode.
+  The browser picker can show nearby BLE devices, but OS-paired-only or
+  Bluetooth Classic/SPP devices will not appear. Pairing it in system settings
+  alone does not make a Classic printer available to the browser.
+- **Device appears but cannot connect:** Its BLE services may not expose a
+  writable printer characteristic supported by the browser. Confirm the
+  printer's Bluetooth mode and firmware/service details.
+- **Connection lost:** Reconnect from the top-bar printer control and check
+  that the printer is powered on and discoverable.
+- **Permission prompt does not appear:** Use a secure context (HTTPS or
+  localhost), enable Bluetooth, and start connection from the explicit
+  top-bar action.
+- **Print job does not arrive:** Confirm the printer is connected, select the
+  correct receipt/label mode, and retry. Review the status message shown in
+  the printer control. Ethernet printing is not yet configured in the app.
 
-Filters are combined with AND; fields within the general search are combined
-with OR. The count and inventory queries share the same filters so pagination
-reflects the filtered result set. Stock-status filters and location filters are
-evaluated consistently with the selected view; variation mode aggregates stock
-from the batches matching the active filters.
+`NEXT_PUBLIC_PRINT_BRIDGE_URL` is still present for the older print-studio
+flow, but a `print-bridge/` implementation is not included in this repository.
 
-If the dashboard shows an inventory error, check the browser Network panel for
-the `/api/inventory` response status and inspect the application server log for
-`Critical inventory lookup error`. A `400` indicates an invalid filter value;
-a `500` indicates an API or database failure.
+## Local checks
 
-## Local validation
+Run the smallest relevant project check after a code change:
 
-Run the project checks after changing the schema integration:
-
-```bash
+```powershell
+npm run test
 npm run lint
 npm run build
 ```
+
+Current automated tests do not replace authenticated browser testing against
+a non-production Neon/Supabase environment.

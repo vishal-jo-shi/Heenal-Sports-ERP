@@ -1,263 +1,143 @@
-# Development Guide — Heenal Sports Inventory & Sales
+# Development guide
 
-## 1. Quick Start
+## 1. Local setup
 
-```bash
-# Clone & install
-git clone <repo-url>
-cd heenal-sports-inventory-management
+Requirements: Node.js 20.19 or newer, npm, a Neon PostgreSQL database, and a
+Supabase Auth project.
+
+```powershell
 npm install
-
-# Environment setup
-cp .env.example .env.local
-# Edit .env.local with your credentials
-
-# Database setup (Neon PostgreSQL)
-# Run migrations in Neon SQL Editor or via script
-# See docs/sql/ for migration files
-
-# Start development
-npm run dev          # Frontend at http://localhost:3000
-# In separate terminal:
-cd print-bridge && npm start  # Print bridge at http://localhost:4000
+Copy-Item .env.example .env.local
 ```
 
-## 2. Required Environment Variables
+Set `DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `ADMIN_EMAIL` in `.env.local`.
+Configure the exact local callback URL
+`http://localhost:3000/auth/callback` in the Supabase redirect allow-list.
 
-Create `.env.local` in project root:
-
-```env
-# Database (Neon PostgreSQL)
-DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
-
-# Supabase Auth
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-anon-key
-
-# Print Bridge
-NEXT_PUBLIC_PRINT_BRIDGE_URL=http://localhost:4000
-
-# Admin (first user - no Neon role row needed)
-ADMIN_EMAIL=admin@yourdomain.com
+```powershell
+npm run dev
 ```
 
-## 3. Database Setup (Neon)
+Open `http://localhost:3000`. The first database-backed request runs the
+idempotent schema bootstrap in `src/lib/db.js`. The Neon role must be allowed
+to create/alter tables and indexes. There is no `db:migrate`, `db:seed`, or
+`db:reset` npm script.
 
-Run migrations in order (Neon SQL Editor):
+## 2. Database and migrations
 
-```sql
--- 1. Core tables
-\i docs/sql/01_core_tables.sql
+`src/lib/db.js` is the authoritative live schema and migration source. Its
+bootstrap runs transactionally when the application first connects to Neon
+and upgrades existing tables before serving the request. Optional SQL scripts
+for specific historical upgrades are under `docs/sql/`; they are not a
+sequential numbered migration set and are not needed when application
+bootstrap succeeds.
 
--- 2. Categories & locations
-\i docs/sql/02_categories_locations.sql
+The current pack/unit feature adds:
 
--- 3. Products & variations
-\i docs/sql/03_products_variations.sql
+- `variations.base_unit` and active/inactive `variation_pack_options`.
+- Invoice selling-unit snapshots and `sales_invoice_line_allocations`.
+- A one-time backfill for historical invoice lines so their existing
+  quantities remain base-unit quantities with a multiplier of one.
 
--- 4. Batches & stock
-\i docs/sql/04_batches_stock.sql
+If bootstrap fails, check the server log for **Schema Verification Error** and
+the PostgreSQL error immediately following it. Confirm the application points
+at the intended `DATABASE_URL` and that the database role can perform the
+required DDL. See [Troubleshooting](./docs/troubleshooting.md).
 
--- 5. Sales & transactions
-\i docs/sql/05_sales_transactions.sql
+## 3. Staff access
 
--- 6. QR codes & labels
-\i docs/sql/06_qr_labels.sql
+1. Disable public sign-ups and create/invite each staff account in Supabase
+   Authentication.
+2. Set `ADMIN_EMAIL` for the primary administrator.
+3. Add additional Admin or Manager roles to `app_user_roles` in Neon. The
+   application bootstraps the table; SQL examples are in
+   [`docs/sql/add-manager-role.sql`](./docs/sql/add-manager-role.sql) and
+   [Staff authentication](./docs/STAFF_AUTH.md).
 
--- 7. Roles & permissions
-\i docs/sql/07_roles.sql
+Supabase authenticates staff. Neon stores inventory, bills, role assignments,
+and stock history. A Manager can view available stock without costs, complete
+QR sales, and view only that day's bills. Admin-only operations are enforced
+in the API as well as navigation.
+
+## 4. Inventory unit rules
+
+The stock ledger tracks one integer balance per variation in its configured
+base unit (for example, `pairs`, `balls`, or `pieces`). Do not create a
+variation or stock row for each pack size. Pack options contain a label, an
+integer base-unit multiplier, and an optional total pack price.
+
+Server-side conversion is required for every operation:
+
+| Workflow | Input | Stored quantity |
+| --- | --- | --- |
+| Receiving | Base unit or pack count | Batch `on_hand_qty` in base units |
+| Location transfer | Base unit or pack count | Transfer line and destination batch in base units |
+| Checkout | Base unit or pack count | Invoice `quantity`, allocation, and ledger rows in base units |
+| Customer/supplier return | Base-unit count | Return and ledger quantities in base units |
+
+Variation QR codes remain unchanged. After scanning, checkout chooses the
+selling unit. A pack price override is the total price for one pack; without
+one, price is base-unit price multiplied by pack size. Bills snapshot the
+chosen selling label, multiplier, price, and total. Batch cost and MRP are
+entered per base unit.
+
+Before changing the base-unit label of an existing variation, reconcile its
+current stock so the numeric quantities truly represent that unit. Changing a
+label does not convert stock.
+
+## 5. Main screens and implementation map
+
+| Workflow | Route | Main files |
+| --- | --- | --- |
+| Product and variation catalog | `/products` | `src/app/(protected)/(admin)/products/page.js`, `src/modules/products/catalog.js` |
+| Receive/restock | `/add-product` | `src/app/(protected)/(admin)/add-product/page.js`, `src/modules/products/services.js` |
+| Inventory and filters | `/` | `src/app/(protected)/page.js`, `src/modules/products/services.js` |
+| Location stock and transfers | `/stock-transfers` | `src/app/(protected)/(admin)/stock-transfers/page.js`, `src/modules/products/transfers.js` |
+| QR checkout and returns | `/ledger` and `/ledger/returns` | `src/app/(protected)/ledger/page.js`, `src/modules/ledger/invoices.js`, `src/modules/ledger/services.js` |
+| Sales bill history/print | `/sales-bills` | `src/app/(protected)/sales-bills/page.js`, `src/components/SalesBillPage.js` |
+| Infrastructure masters | `/masters` | `src/app/(protected)/(admin)/masters/page.js` |
+| Database schema/bootstrap | — | `src/lib/db.js` |
+| Shared printer UI | `/printer-test`, `/print-studio` | `src/lib/printer/PrinterContext.tsx`, `src/components/printer/` |
+
+For the data model and complete route summary, see
+[Application architecture](./APPLICATION.md). Shop-floor procedures are in
+the [User guide](./docs/USER_GUIDE.md).
+
+## 6. Available commands
+
+```powershell
+npm run dev
+npm run test
+npm run lint
+npm run build
+npm run start
 ```
 
-Or use the automated script:
-```bash
-npm run db:migrate
-```
+`npm run test` runs the focused Node test suite. Lint currently reports seven
+existing warnings in navigation/location code; new lint errors should be
+treated as failures.
 
-## 4. Adding Users (Admin / Manager)
+The browser printer UI connects to the configured
+`NEXT_PUBLIC_PRINT_BRIDGE_URL`. The printer relay is a separate local service
+and is not included as a root-level `print-bridge/` directory in this
+repository.
 
-### Primary Admin (ADMIN_EMAIL)
-1. Create user in **Supabase → Authentication → Users**
-2. Set `ADMIN_EMAIL` to that exact email in `.env.local`
-3. User sets password via `/forgot-password` → `/reset-password`
+## 7. Recommended pack conversion smoke test
 
-### Additional Admin / Manager
-1. Create user in Supabase Auth (same email they'll use at login)
-2. In Neon SQL Editor, insert into `app_user_roles`:
+Use a non-production database and a test variation:
 
-```sql
--- Admin
-INSERT INTO app_user_roles (email, role)
-VALUES ('admin2@domain.com', 'admin')
-ON CONFLICT (email) DO UPDATE
-SET role = EXCLUDED.role, is_active = TRUE, updated_at = CURRENT_TIMESTAMP;
+1. Configure base unit `balls`, pack option `Box of 6`, multiplier `6`, and
+   leave the pack price blank.
+2. Receive two boxes. Confirm batch stock increases by 12 balls.
+3. Transfer one box. Confirm source/destination quantities change by six
+   balls and transfer history reports base units.
+4. Sell one box. Confirm the bill shows one box, its base-unit equivalent,
+   and a line total of six base-unit prices. Confirm stock decreases by six
+   balls.
+5. Return two balls against that bill. Confirm only two units return to their
+   allocated batch and the invoice line retains its original pack snapshot.
+6. Repeat with an explicit pack-price override and confirm the bill total uses
+   the override.
 
--- Manager
-INSERT INTO app_user_roles (email, role)
-VALUES ('manager@domain.com', 'manager')
-ON CONFLICT (email) DO UPDATE
-SET role = EXCLUDED.role, is_active = TRUE, updated_at = CURRENT_TIMESTAMP;
-```
-
-3. User sets password at `/forgot-password` → `/reset-password`
-
-### Revoke Access (without deleting Supabase user)
-```sql
-UPDATE app_user_roles
-SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
-WHERE email = 'staff@domain.com';
-```
-
-## 5. Key Commands
-
-```bash
-# Development
-npm run dev              # Start Next.js dev server
-npm run build            # Production build
-npm run start            # Production server
-npm run lint             # ESLint check
-npm run typecheck        # TypeScript check (if tsconfig exists)
-
-# Database
-npm run db:migrate       # Run all migrations
-npm run db:seed          # Seed sample data (optional)
-npm run db:reset         # DANGER: Drop & recreate all tables
-
-# Print Bridge
-cd print-bridge && npm start    # Print bridge server (port 4000)
-cd print-bridge && npm test     # Test label/receipt generation
-
-# Print Bridge Config (print-bridge/.env)
-PRINTER_TYPE=bluetooth          # usb | network | bluetooth
-PRINTER_BT_PORT=COM3            # Bluetooth COM port
-PRINTER_BT_BAUD=115200
-# PRINTER_HOST=192.168.1.100    # Network printer IP
-# PRINTER_PORT=9100             # Network printer port
-# PRINTER_USB_VID=0x0483        # USB vendor ID
-# PRINTER_USB_PID=0x5740        # USB product ID
-```
-
-## 6. Forms A–Z (Developer Walkthrough)
-
-| Step | Screen | Route | Page File | API | Server Logic |
-|------|--------|-------|-----------|-----|--------------|
-| A | Sign in | `/login` | `src/app/login/page.js:13` | `POST /api/auth/login` | `src/app/api/auth/login/route.js:6` |
-| B | Request password link | `/forgot-password` | `src/app/forgot-password/page.js:6` | `POST /api/auth/request-password-reset` | `src/app/api/auth/request-password-reset/route.js:4` |
-| C | Auth callback | `/auth/callback` | `src/app/auth/callback/route.js:4` | (Supabase code exchange) | same file |
-| D | Set password | `/reset-password` | `src/app/reset-password/page.js:6` | `POST /api/auth/update-password` | `src/app/api/auth/update-password/route.js:8` |
-| E | Brand master | `/masters` tab BRAND | `src/app/(protected)/(admin)/masters/page.js:5` | `GET/POST /api/masters` | `src/app/api/masters/route.js` lines 5, 45 |
-| F | Parent location | `/masters` tab LOCATION | same | same | same |
-| G | Child location | `/masters` tab LOCATION | same | same | same |
-| H | Category | `/masters` tab CATEGORY | same | same | same |
-| I | Subcategory | `/masters` tab SUBCATEGORY | same | same | same |
-| J | New product + first batch | `/add-product` → New Product | `src/app/(protected)/(admin)/add-product/page.js:6` | `POST /api/inventory` | `registerNewProduct` in `src/modules/products/services.js:229` |
-| K | Restock existing SKU | `/add-product` → Restock SKU | same | same | same (`is_new_catalog_item: false`) |
-| L | Inventory search/filters | `/` | `src/app/(protected)/page.js:25` | `GET /api/inventory` | `getPaginatedProducts` line 4 of `src/modules/products/services.js` |
-| M | Update product / batch | `/` → Update product | same, `handleEditSubmit` ~line 165 | `PATCH /api/inventory` | `updateInventoryRecord` line 351 |
-| N | Print QR labels | `/` → Details & QR labels | `openQrLabels` line 204 | `GET /api/qr-codes?product_id=` | `getProductQrLabels` in `src/modules/ledger/invoices.js:293` |
-| O | QR checkout scan/type | `/ledger` | `src/app/(protected)/ledger/page.js:8` | `GET /api/qr-codes?qr_code=` | `getQrCodeDetails` line 255 |
-| P | Complete sale | `/ledger` Complete sale | same, `completeSale` | `POST /api/invoices` | `createSalesInvoice` line 3 |
-| Q | Open printed bill | `/sales-bills/[id]` | `src/components/SalesBillPage.js:4` | `GET /api/invoices/[id]` | `getSalesInvoice` line 161 |
-| R | Search all bills | `/sales-bills` | `src/app/(protected)/(admin)/sales-bills/page.js:6` | `GET /api/invoices` | `getSalesBills` line 208 |
-| S | Customer return | `/ledger/returns` | `src/components/QrReturnForm.js:6` | `POST /api/returns` | `processTransaction` in `src/modules/ledger/services.js:29` |
-| T | Supplier return | `/ledger/supplier-returns` | same form, `type="SUPPLIER"` | same | same |
-| U | Stock ledger | `/ledger/history` | `src/app/(protected)/(admin)/ledger/history/page.js:4` | `GET /api/ledger/history` | `src/app/api/ledger/history/route.js:4` |
-| V | Sign out | sidebar | `src/components/LogoutButton.js:6` | `POST /api/auth/logout` | `src/app/api/auth/logout/route.js:4` |
-
-**Typical first-run order:** A → E → F → G → H → I → J → L → N → O → P
-
-## 7. QR vs Barcode Naming
-
-- **UI term:** "QR code" (user-facing)
-- **Database columns:** `variations.qr_code`, `sales_invoice_lines.barcode`, `transactions.scanned_barcode`
-- **API parameter:** `qr_code` (primary), `legacyBarcode` (fallback)
-- **UI labels:** "QR code", "Variation QR code", "QR label"
-- **Legacy:** `barcode` param accepted as fallback for compatibility
-
-## 8. Responsive Design (300px – 8K)
-
-- **Desktop (≥1024px):** Sticky left sidebar (16rem), main content `max-w-7xl`
-- **Mobile (<1024px):** Hamburger menu (☰) in top header, slide-over drawer
-- **Viewport meta:** `width=device-width, initial-scale=1, maximum-scale=5`
-- **Overflow protection:** `html, body { max-width: 100%; overflow-x: hidden; }`
-- **Tables:** Horizontal scroll on mobile (`overflow-x-auto`)
-- **Print:** `@page qr-sticker { size: 50mm 25mm; }` in globals.css
-
-## 9. Print Bridge (PeriPeri Printer)
-
-### Connection Types
-| Type | Config | Notes |
-|------|--------|-------|
-| Bluetooth | `PRINTER_TYPE=bluetooth`, `PRINTER_BT_PORT=COM3` | Windows COM port |
-| Network | `PRINTER_TYPE=network`, `PRINTER_HOST=192.168.1.100` | Port 9100 default |
-| USB | `PRINTER_TYPE=usb`, `VID=0x0483`, `PID=0x5740` | Requires libusb |
-
-### Start Print Bridge
-```bash
-cd print-bridge
-npm install
-npm start  # Runs on localhost:4000
-```
-
-### Test Print
-```bash
-# Label
-curl -X POST http://localhost:4000/print \
-  -H "Content-Type: application/json" \
-  -d '{"mode":"label","data":{"productName":"Test","qrData":"TEST-001","price":"99.99","qty":"1"}}'
-
-# Receipt
-curl -X POST http://localhost:4000/print \
-  -H "Content-Type: application/json" \
-  -d '{"mode":"receipt","data":{"shopName":"Heenal Sports","items":[{"name":"Test","qty":"1","price":"99.99"}],"footerText":"Thank you!"}}'
-```
-
-## 10. Common Issues
-
-| Issue | Fix |
-|-------|-----|
-| `window.print()` opens browser dialog | Use print bridge (`/print` endpoint) for silent printing |
-| Printer not found | Check COM port (`Get-CimInstance Win32_SerialPort`), verify Bluetooth SPP pairing |
-| QR code not scanning | Verify 11-20 digit format, check printer density (203 DPI) |
-| Build fails | Run `npm run lint` first, check for missing imports |
-| Auth redirect loop | Check Supabase redirect URLs include `http://localhost:3000/auth/callback` |
-
-## 11. Project Structure
-
-```
-src/
-├── app/                    # Next.js App Router pages
-│   ├── (protected)/        # Authenticated routes
-│   │   ├── (admin)/        # Admin-only routes
-│   │   ├── api/            # API routes
-│   │   ├── layout.js       # Protected layout + shell
-│   │   └── page.js         # Inventory dashboard
-│   ├── api/                # Public API routes
-│   ├── auth/               # Auth pages
-│   └── print-studio/       # Label/receipt designer
-├── components/             # Shared React components
-│   ├── ProtectedAppShell.js
-│   ├── QrCodeImage.js
-│   ├── SalesBillPage.js
-│   └── ...
-├── lib/                    # Utilities
-│   ├── db.js               # PostgreSQL pool + migrations
-│   └── supabase/           # Auth helpers
-├── modules/                # Business logic
-│   ├── products/           # Product services
-│   └── ledger/             # Sales, transactions, QR
-├── proxy.js                # Auth middleware for /api/*
-└── middleware.ts           # Auth protection
-```
-
-## 12. Testing Checklist
-
-- [ ] `npm run lint` passes
-- [ ] `npm run build` passes
-- [ ] Login → dashboard loads
-- [ ] Add product → QR label prints
-- [ ] QR checkout → sale completes
-- [ ] Customer return → stock restored
-- [ ] Supplier return → stock added
-- [ ] Print bridge: label + receipt print
-- [ ] Mobile responsive (300px, 375px, 768px, 1024px, 1440px, 2560px)
-- [ ] Print bridge: Bluetooth COM3/COM4, Network, USB
+Do not test live database mutations without confirming the target database.

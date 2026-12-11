@@ -33,6 +33,8 @@ const FIELD_LABEL: Record<string, string> = {
   brand_name: 'Brand',
   sku: 'SKU',
   specifications: 'Specifications',
+  custom_text: 'Custom text',
+  location: 'Location',
   starting_price: 'Price',
   available_qty: 'Qty',
   qr_code: 'QR code',
@@ -43,6 +45,8 @@ export const DEFAULT_POS: Record<string, { x: number; y: number }> = {
   brand_name: { x: 16, y: 36 },
   sku: { x: 16, y: 56 },
   specifications: { x: 16, y: 76 },
+  custom_text: { x: 16, y: 112 },
+  location: { x: 16, y: 132 },
   starting_price: { x: 16, y: 152 },
   available_qty: { x: 200, y: 152 },
   qr_code: { x: 280, y: 42 },
@@ -53,6 +57,8 @@ export const DEFAULT_FIELD_STYLE: Record<string, LabelFieldStyle> = {
   brand_name: { fontSize: 11, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
   sku: { fontSize: 11, fontFamily: 'mono', bold: false, italic: false, underline: false, padding: 2 },
   specifications: { fontSize: 10, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
+  custom_text: { fontSize: 10, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
+  location: { fontSize: 10, fontFamily: 'mono', bold: true, italic: false, underline: false, padding: 2 },
   starting_price: { fontSize: 13, fontFamily: 'sans', bold: true, italic: false, underline: false, padding: 2 },
   available_qty: { fontSize: 11, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
   qr_code: { fontSize: 10, fontFamily: 'mono', bold: true, italic: false, underline: false, padding: 2, qrSize: 80 },
@@ -68,6 +74,8 @@ const FALLBACK_STYLE: LabelFieldStyle = {
 };
 
 const specKey = (name: string) => `spec:${name}`;
+const LABEL_CANVAS_WIDTH = LABEL_DOTS.width + 4;
+const LABEL_CANVAS_HEIGHT = LABEL_DOTS.height + 4;
 
 export function specDefaultPos(index: number) {
   return { x: 16, y: 76 + index * 18 };
@@ -121,6 +129,10 @@ function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFiel
       return <span style={textStyleCss(st)}>{item.brandName || '—'}</span>;
     case 'sku':
       return <span style={textStyleCss(st)}>{item.sku}</span>;
+    case 'custom_text':
+      return <span style={textStyleCss(st)}>{item.customText || 'Custom text'}</span>;
+    case 'location':
+      return <span style={textStyleCss(st)}>{item.location ? `Location: ${item.location}` : 'Location'}</span>;
     case 'starting_price':
       return <span style={textStyleCss(st)}>Rs.{item.price ?? '—'}</span>;
     case 'available_qty':
@@ -233,6 +245,8 @@ export default function LabelDesigner({
     elW: number;
     elH: number;
   } | null>(null);
+  const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const [canvasScale, setCanvasScale] = useState(1);
 
   const [selectedField, setSelectedField] = useState<string | null>(null);
   const [draggingField, setDraggingField] = useState<string | null>(null);
@@ -240,6 +254,18 @@ export default function LabelDesigner({
   const hydratedRef = useRef(false);
 
   const activeStyles = controlledStyles ?? internalStyles;
+
+  useEffect(() => {
+    const container = canvasContainerRef.current;
+    if (!container) return undefined;
+    const updateScale = () => {
+      setCanvasScale(Math.min(1, Math.max(0.1, container.clientWidth / LABEL_CANVAS_WIDTH)));
+    };
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   const updateStyles = (next: LabelStyles) => {
     if (!controlledStyles) setInternalStyles(next);
@@ -343,8 +369,8 @@ export default function LabelDesigner({
   const handleMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    const nx = Math.round(clamp(d.ox + (e.clientX - d.startX), 0, Math.max(0, LABEL_DOTS.width - d.elW)));
-    const ny = Math.round(clamp(d.oy + (e.clientY - d.startY), 0, Math.max(0, LABEL_DOTS.height - d.elH)));
+    const nx = Math.round(clamp(d.ox + (e.clientX - d.startX) / canvasScale, 0, Math.max(0, LABEL_DOTS.width - d.elW)));
+    const ny = Math.round(clamp(d.oy + (e.clientY - d.startY) / canvasScale, 0, Math.max(0, LABEL_DOTS.height - d.elH)));
     onPositionsChange({ ...positions, [d.field]: { x: nx, y: ny } });
   };
 
@@ -539,10 +565,20 @@ export default function LabelDesigner({
           Label Canvas (click an item to style/resize · drag to move)
         </p>
         <div
-          onPointerDown={() => setSelectedField(null)}
-          className="relative select-none overflow-hidden border-2 border-dashed border-gray-500 bg-white"
-          style={{ width: LABEL_DOTS.width, height: LABEL_DOTS.height }}
+          ref={canvasContainerRef}
+          className="mx-auto w-full max-w-[404px] overflow-hidden"
+          style={{ height: LABEL_CANVAS_HEIGHT * canvasScale }}
         >
+          <div
+            onPointerDown={() => setSelectedField(null)}
+            className="relative select-none overflow-hidden border-2 border-dashed border-gray-500 bg-white"
+            style={{
+              width: LABEL_DOTS.width,
+              height: LABEL_DOTS.height,
+              transform: `scale(${canvasScale})`,
+              transformOrigin: 'top left',
+            }}
+          >
           {/* 40-dot alignment grid */}
           {Array.from({ length: 9 }).map((_, i) => (
             <div
@@ -607,6 +643,7 @@ export default function LabelDesigner({
             </div>
           )}
         </div>
+      </div>
       </div>
 
       {/* Position & size summary */}

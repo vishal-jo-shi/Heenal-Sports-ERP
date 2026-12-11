@@ -7,6 +7,8 @@ export default function QrReturnForm({ type }) {
   const [qrCode, setQrCode] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [locations, setLocations] = useState([]);
+  const [locationId, setLocationId] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -14,6 +16,28 @@ export default function QrReturnForm({ type }) {
   const videoRef = useRef(null);
 
   const isSupplierReturn = type === 'SUPPLIER';
+
+  useEffect(() => {
+    if (!isSupplierReturn) return undefined;
+    let active = true;
+    fetch('/api/locations', { cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error('Could not load stock locations.');
+        return response.json();
+      })
+      .then(data => {
+        if (!active) return;
+        const options = Array.isArray(data.locations) ? data.locations : [];
+        setLocations(options);
+        if (options.length === 1) setLocationId(String(options[0].id));
+      })
+      .catch(locationError => {
+        if (active) setError(locationError.message || 'Could not load stock locations.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSupplierReturn]);
 
   useEffect(() => {
     if (!cameraOpen || !videoRef.current) return;
@@ -52,14 +76,15 @@ export default function QrReturnForm({ type }) {
           qr_code: qrCode,
           quantity: Number(quantity),
           invoice_number: invoiceNumber,
+          location_id: locationId,
           returnType: type
         })
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not process return.');
       setMessage(isSupplierReturn
-        ? `${result.quantity} unit(s) of ${qrCode} recorded as returned to supplier.`
-        : `${result.quantity} unit(s) of ${qrCode} returned against sales bill ${invoiceNumber}.`);
+        ? `${result.quantity} ${result.base_unit || 'base unit'} of ${qrCode} recorded as returned to supplier.`
+        : `${result.quantity} ${result.base_unit || 'base unit'} of ${qrCode} returned against sales bill ${invoiceNumber}.`);
       setQrCode('');
       setQuantity('1');
       setInvoiceNumber('');
@@ -78,8 +103,8 @@ export default function QrReturnForm({ type }) {
         </h1>
         <p className="mt-1 text-xs text-gray-500">
           {isSupplierReturn
-            ? 'Scan a variation QR and enter how many in-stock units to return. Stock is removed oldest batch first.'
-            : 'Enter the original sales bill number because a variation QR is shared by every unit of that SKU.'}
+            ? 'Scan a variation QR and enter the number of base units to return. Stock is removed oldest batch first.'
+            : 'Enter the original sales bill number because a variation QR is shared by every unit of that SKU. Return quantity is entered in base units.'}
         </p>
       </div>
       {message && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{message}</p>}
@@ -97,6 +122,24 @@ export default function QrReturnForm({ type }) {
             />
           </label>
         )}
+        {isSupplierReturn && (
+          <label className="block text-xs font-bold text-gray-500">
+            Current stock location
+            <select
+              required
+              value={locationId}
+              onChange={event => setLocationId(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border bg-white p-3 text-sm"
+            >
+              <option value="">Choose location</option>
+              {locations.map(location => (
+                <option key={location.id} value={location.id}>
+                  {location.parent_location_name} / {location.location_name} · {location.location_code}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="block text-xs font-bold text-gray-500">
           Variation QR code
           <input
@@ -111,7 +154,7 @@ export default function QrReturnForm({ type }) {
           />
         </label>
         <label className="block text-xs font-bold text-gray-500">
-          Quantity
+          Quantity (base units)
           <input
             required
             type="number"

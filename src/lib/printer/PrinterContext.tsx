@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, ReactNode, useEffect, useRef } from 'react';
 import {
   connectBluetoothPrinter,
+  findWritablePrinterCharacteristic,
   sendToConnectedPrinter,
   isWebBluetoothSupported,
   ConnectedPrinter,
@@ -16,7 +17,9 @@ interface PrinterContextValue {
   connecting: boolean;
   printing: boolean;
   supported: boolean;
+  menuOpen: boolean;
   lastMessage: string;
+  setMenuOpen: (open: boolean) => void;
   connect: () => Promise<void>;
   disconnect: () => void;
   setMode: (mode: PrinterMode) => Promise<void>;
@@ -32,77 +35,113 @@ export function PrinterProvider({ children }: { children: ReactNode }) {
   const [connecting, setConnecting] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [lastMessage, setLastMessage] = useState('');
+  const [menuOpen, setMenuOpenState] = useState(false);
+  const userConnectActive = useRef(false);
+  const printerRef = useRef(printer);
   const supported = isWebBluetoothSupported();
 
+  useEffect(() => {
+    printerRef.current = printer;
+  }, [printer]);
+
+  useEffect(() => {
+    const device = printer?.device;
+    if (!device) return undefined;
+
+    const handleDisconnect = () => {
+      if (printerRef.current?.device !== device) return;
+      printerRef.current = null;
+      setPrinter((current) => current?.device === device ? null : current);
+      setLastMessage('Printer disconnected. Reconnect from the top bar to continue printing.');
+    };
+
+    device.addEventListener('gattserverdisconnected', handleDisconnect);
+    return () => device.removeEventListener('gattserverdisconnected', handleDisconnect);
+  }, [printer]);
+
   const connect = useCallback(async () => {
+    userConnectActive.current = true;
     setConnecting(true);
     setLastMessage('');
     try {
       const connected = await connectBluetoothPrinter();
+      printerRef.current = connected;
       setPrinter(connected);
       setLastMessage(`Connected to "${connected.name}".`);
     } catch (err: any) {
       setLastMessage(err?.message || 'Could not connect to the printer.');
     } finally {
+      userConnectActive.current = false;
       setConnecting(false);
     }
   }, []);
 
-  // Auto-connect in the background when the browser already has a paired
-  // device (getDevices). No picker dialog is shown on repeat visits.
+  const setMenuOpen = useCallback((open: boolean) => setMenuOpenState(open), []);
+
+  // Reconnect only to devices the user previously authorized. Retrying when
+  // Bluetooth becomes available or the page returns avoids requiring a reload.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      if (!isWebBluetoothSupported() || !(navigator as any).bluetooth?.getDevices) return;
+    let autoConnecting = false;
+    const bluetooth = (navigator as any).bluetooth;
+    if (!supported || typeof bluetooth?.getDevices !== 'function') return undefined;
+
+    const reconnectAuthorizedDevice = async () => {
+      if (
+        cancelled ||
+        autoConnecting ||
+        userConnectActive.current ||
+        printerRef.current ||
+        document.visibilityState === 'hidden'
+      ) return;
+      autoConnecting = true;
       try {
-        const devices = await (navigator as any).bluetooth.getDevices();
-        if (cancelled || !devices?.length) return;
+        if (typeof bluetooth.getAvailability === 'function' && !(await bluetooth.getAvailability())) return;
+        const devices = await bluetooth.getDevices();
         for (const dev of devices) {
-          if (dev.gatt) {
-            const server = await dev.gatt.connect().catch(() => null);
-            if (!server) continue;
-            let writeCharacteristic: any = null;
-            for (const uuid of [
-              '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-              '000018f0-0000-1000-8000-00805f9b34fb',
-            ]) {
-              try {
-                const service = await server.getPrimaryService(uuid);
-                const chars = await service.getCharacteristics();
-                for (const c of chars) {
-                  if (c.properties.write || c.properties.writeWithoutResponse) { writeCharacteristic = c; break; }
-                }
-              } catch (_) {}
-              if (writeCharacteristic) break;
-            }
-            if (!writeCharacteristic) {
-              const services = await server.getPrimaryServices().catch(() => []);
-              for (const svc of services) {
-                const chars = await svc.getCharacteristics().catch(() => []);
-                for (const c of chars) {
-                  if (c.properties.write || c.properties.writeWithoutResponse) { writeCharacteristic = c; break; }
-                }
-                if (writeCharacteristic) break;
-              }
-            }
-            if (writeCharacteristic && !cancelled) {
-              setPrinter({ device: dev, writeCharacteristic, name: dev.name || 'Bluetooth Printer' });
-              setLastMessage(`Auto-connected to "${dev.name || 'Bluetooth Printer'}".`);
-              return;
-            }
-          }
+          if (cancelled || userConnectActive.current || printerRef.current) return;
+          if (!dev.gatt) continue;
+          const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect().catch(() => null);
+          if (!server) continue;
+          const writeCharacteristic = await findWritablePrinterCharacteristic(server);
+          if (!writeCharacteristic) continue;
+          if (cancelled || userConnectActive.current || printerRef.current) return;
+          const connectedPrinter = {
+            device: dev,
+            writeCharacteristic,
+            name: dev.name || 'Bluetooth Printer',
+          };
+          printerRef.current = connectedPrinter;
+          setPrinter(connectedPrinter);
+          setLastMessage(`Auto-connected to "${connectedPrinter.name}".`);
+          return;
         }
       } catch (_) {
-        // Auto-connect is best-effort; ignore errors.
+        // A user-triggered connection provides actionable errors.
+      } finally {
+        autoConnecting = false;
       }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void reconnectAuthorizedDevice();
+    };
+    const handleAvailabilityChange = () => void reconnectAuthorizedDevice();
+
+    void reconnectAuthorizedDevice();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    bluetooth.addEventListener?.('availabilitychanged', handleAvailabilityChange);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      bluetooth.removeEventListener?.('availabilitychanged', handleAvailabilityChange);
+    };
+  }, [supported]);
 
   const disconnect = useCallback(() => {
     if (printer?.device?.gatt?.connected) {
       printer.device.gatt.disconnect();
     }
+    printerRef.current = null;
     setPrinter(null);
     setLastMessage('Printer disconnected.');
   }, [printer]);
@@ -110,9 +149,17 @@ export function PrinterProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback(async (next: PrinterMode) => {
     setModeState(next);
     if (printer) {
+      setLastMessage('');
       try {
         await sendToConnectedPrinter(printer, getModeSwitchPayload(next));
-      } catch (_) {}
+        setLastMessage(next === 'LABEL' ? 'Printer switched to label mode.' : 'Printer switched to receipt mode.');
+      } catch (err: any) {
+        setLastMessage(err?.message || 'Could not switch the printer mode.');
+      }
+    } else {
+      setLastMessage(next === 'LABEL'
+        ? 'Label mode selected. Connect a printer to apply it.'
+        : 'Receipt mode selected. Connect a printer to apply it.');
     }
   }, [printer]);
 
@@ -143,7 +190,9 @@ export function PrinterProvider({ children }: { children: ReactNode }) {
         connecting,
         printing,
         supported,
+        menuOpen,
         lastMessage,
+        setMenuOpen,
         connect,
         disconnect,
         setMode,

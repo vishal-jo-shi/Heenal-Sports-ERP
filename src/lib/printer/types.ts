@@ -30,6 +30,8 @@ export type LabelFieldKey =
   | 'brand_name'
   | 'sku'
   | 'specifications'
+  | 'custom_text'
+  | 'location'
   | 'starting_price'
   | 'available_qty'
   | 'qr_code';
@@ -39,6 +41,8 @@ export const LABEL_FIELD_ORDER: LabelFieldKey[] = [
   'brand_name',
   'sku',
   'specifications',
+  'custom_text',
+  'location',
   'starting_price',
   'available_qty',
   'qr_code',
@@ -71,6 +75,8 @@ export interface LabelDesignItem {
   specs?: Record<string, string>;
   enabledSpecKeys?: string[];
   specsText?: string;
+  customText?: string;
+  location?: string;
   price?: number | string;
   qty?: number | string;
   qrData: string;

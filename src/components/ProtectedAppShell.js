@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   BookOpen,
   Database,
@@ -24,7 +24,9 @@ const adminNavigation = [
     groupTitle: "Product Management",
     links: [
       { name: "Inventory Grid Dashboard", href: "/", icon: Package },
-      { name: "Catalog New Sports Gear", href: "/add-product", icon: PlusCircle },
+      { name: "Product Catalog", href: "/products", icon: PlusCircle },
+      { name: "Receive / Restock Stock", href: "/add-product", icon: PlusCircle },
+      { name: "Location Stock & Transfers", href: "/stock-transfers", icon: RefreshCw },
       { name: "Bulk CSV System Data Feed", href: "/operations/bulk-import", icon: FileSpreadsheet }
     ]
   },
@@ -77,7 +79,7 @@ function SidebarContent({ navigation, pathname, role, displayName, onNavigate, s
           </button>
         ) : null}
       </div>
-      <nav id={panelId} className="flex-1 space-y-6 overflow-y-auto p-4">
+      <nav id={panelId} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4">
         {navigation.map(group => (
           <div key={group.groupTitle} className="space-y-1.5">
             <h3 className="px-3 text-[10px] font-bold uppercase tracking-widest text-gray-400">
@@ -137,12 +139,17 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
   const pathname = usePathname();
   const panelId = useId();
   const [navOpen, setNavOpen] = useState(false);
+  const mainRef = useRef(null);
   const navigation = role === "admin" ? adminNavigation : managerNavigation;
   const displayName = userEmail ? userEmail.split("@")[0] : "User";
 
   useEffect(() => {
     const timer = setTimeout(() => setNavOpen(false), 0);
     return () => clearTimeout(timer);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [pathname]);
 
   useEffect(() => {
@@ -161,8 +168,8 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
 
   return (
     <UserRoleProvider role={role} userEmail={userEmail}>
-      <div className="flex min-h-dvh w-full max-w-[100vw] overflow-x-hidden">
-        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-gray-200 bg-white lg:flex">
+      <div className="flex h-dvh w-full max-w-[100vw] overflow-hidden">
+        <aside className="hidden h-full w-64 shrink-0 flex-col border-r border-gray-200 bg-white lg:flex">
           <SidebarContent
             navigation={navigation}
             pathname={pathname}
@@ -194,8 +201,8 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
           </div>
         ) : null}
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 hidden items-center gap-3 border-b border-gray-200 bg-white px-4 py-2 lg:flex">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 hidden shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-2 lg:flex">
             <div className="min-w-0">
               <div className="truncate text-sm font-black uppercase tracking-tight text-blue-600">
                 {navigation[0]?.links?.find((link) => link.href === pathname)?.name || "Heenal Sports"}
@@ -209,7 +216,7 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
               <LogoutButton />
             </div>
           </header>
-          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-2 lg:hidden">
+          <header className="sticky top-0 z-30 flex shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-3 py-2 lg:hidden">
             <button
               type="button"
               className="app-icon-button rounded-lg p-2 text-gray-800 hover:bg-gray-100"
@@ -233,7 +240,10 @@ export default function ProtectedAppShell({ role, userEmail, children }) {
               </div>
             </div>
           </header>
-          <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 overflow-x-hidden p-3 sm:p-6 lg:p-8">
+          <main
+            ref={mainRef}
+            className="mx-auto min-h-0 w-full min-w-0 max-w-7xl flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3 sm:p-6 lg:p-8"
+          >
             {children}
           </main>
         </div>

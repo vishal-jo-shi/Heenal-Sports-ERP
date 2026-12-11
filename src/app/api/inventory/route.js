@@ -1,5 +1,6 @@
 import { databaseFailureResponse, db, publicDatabaseError } from "@/lib/db";
 import {
+  deleteInventoryBatch,
   getPaginatedProducts,
   registerNewProduct,
   updateInventoryRecord
@@ -39,6 +40,17 @@ export async function GET(request) {
           v.sku,
           v.qr_code,
           v.selling_price,
+          v.base_unit,
+          COALESCE((
+            SELECT JSON_AGG(JSON_BUILD_OBJECT(
+              'id', pack.id,
+              'pack_name', pack.pack_name,
+              'units_per_pack', pack.units_per_pack,
+              'selling_price', pack.selling_price
+            ) ORDER BY pack.units_per_pack)
+            FROM variation_pack_options pack
+            WHERE pack.variation_id = v.id AND pack.is_active = TRUE
+          ), '[]'::json) AS pack_options,
           p.product_name,
           bm.brand_name,
           cm.category_name,
@@ -54,7 +66,8 @@ export async function GET(request) {
       db.query(`
         SELECT
           location.id, location.parent_location_id, location.location_name,
-          location.unique_location_code, parent.location_name AS parent_location_name,
+          location.location_code,
+          parent.location_name AS parent_location_name,
           CASE WHEN parent.id IS NULL THEN location.location_name
                ELSE parent.location_name || ' / ' || location.location_name END AS display_name
         FROM location_master location
@@ -149,6 +162,43 @@ export async function PATCH(request) {
     return Response.json(
       { error: error.message || "Failed to update the inventory record.", retryable: false },
       { status }
+    );
+  }
+}
+
+export async function DELETE(request) {
+  const authResponse = await requireAdmin();
+  if (authResponse) return authResponse;
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "The delete request must contain valid JSON." }, { status: 400 });
+  }
+  if (!body?.batch_id) {
+    return Response.json({ error: "A batch ID is required." }, { status: 400 });
+  }
+  if (body.expected_on_hand_qty == null) {
+    return Response.json({ error: "The expected batch quantity is required." }, { status: 400 });
+  }
+
+  try {
+    const authorization = await getUserAuthorization();
+    const deleted = await deleteInventoryBatch(
+      body.batch_id,
+      body.expected_on_hand_qty,
+      authorization.email
+    );
+    return Response.json({ success: true, deleted });
+  } catch (error) {
+    if (publicDatabaseError(error)) {
+      return databaseFailureResponse(error, "The batch could not be deleted.");
+    }
+    console.error("Inventory batch deletion failed:", error);
+    return Response.json(
+      { error: error.message || "The batch could not be deleted.", retryable: false },
+      { status: error.status || (error.code === "23503" ? 409 : 400) }
     );
   }
 }

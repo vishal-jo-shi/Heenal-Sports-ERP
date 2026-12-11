@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { errorFromResponse } from '@/lib/client-error';
 
 export default function SalesBillPage({ id }) {
   const [invoice, setInvoice] = useState(null);
@@ -11,8 +12,8 @@ export default function SalesBillPage({ id }) {
     const loadInvoice = async () => {
       try {
         const response = await fetch(`/api/invoices/${id}`);
+        if (!response.ok) throw await errorFromResponse(response, 'Could not load sales bill.');
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Could not load sales bill.');
         if (!cancelled) setInvoice(data.invoice);
       } catch (loadError) {
         if (!cancelled) setError(loadError.message || 'Could not load sales bill.');
@@ -49,8 +50,8 @@ export default function SalesBillPage({ id }) {
               <th className="p-3">#</th>
               <th className="p-3">Product</th>
               <th className="p-3">Variation QR code</th>
-              <th className="p-3 text-right">Qty</th>
-              <th className="p-3 text-right">Unit price</th>
+              <th className="p-3 text-right">Qty / selling unit</th>
+              <th className="p-3 text-right">Price per selling unit</th>
               <th className="p-3 text-right">Amount</th>
             </tr>
           </thead>
@@ -62,12 +63,19 @@ export default function SalesBillPage({ id }) {
                   <div className="font-bold">{line.product_name}</div>
                   <div className="text-xs text-gray-500">{line.brand_name} · {line.sku}</div>
                   {line.batch_number && <div className="text-[10px] text-gray-400">Batch {line.batch_number}</div>}
-                  {line.returned_at && <div className="text-[10px] font-bold text-amber-700">Returned</div>}
+                  {Number(line.returned_quantity) > 0 && <div className="text-[10px] font-bold text-amber-700">Returned: {line.returned_quantity} {line.base_unit}</div>}
                 </td>
                 <td className="p-3 font-mono text-xs">{line.barcode || line.qr_code}</td>
-                <td className="p-3 text-right font-mono">{line.quantity}</td>
+                <td className="p-3 text-right font-mono">
+                  {line.sold_quantity ?? line.quantity} {line.sold_unit_label || line.base_unit}
+                  {Number(line.units_per_sold_unit) > 1 && (
+                    <span className="mt-1 block text-[10px] text-gray-500">
+                      {line.quantity} {line.base_unit}
+                    </span>
+                  )}
+                </td>
                 <td className="p-3 text-right font-mono">₹{Number(line.selling_price).toFixed(2)}</td>
-                <td className="p-3 text-right font-mono">₹{(Number(line.selling_price) * Number(line.quantity)).toFixed(2)}</td>
+                <td className="p-3 text-right font-mono">₹{Number(line.line_total ?? (Number(line.selling_price) * Number(line.sold_quantity ?? line.quantity))).toFixed(2)}</td>
               </tr>
             ))}
           </tbody>

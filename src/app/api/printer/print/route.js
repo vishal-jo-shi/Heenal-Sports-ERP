@@ -5,8 +5,17 @@ export async function POST(request) {
   const authResponse = await requireRole("admin", "manager");
   if (authResponse) return authResponse;
 
+  let body;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'The print request must contain valid JSON.' }, { status: 400 });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'A print request is required.' }, { status: 400 });
+  }
+
+  try {
     const { 
       printerId, 
       printerType, 
@@ -77,8 +86,14 @@ export async function POST(request) {
     return NextResponse.json({ error: 'Invalid print request.' }, { status: 400 });
   } catch (error) {
     console.error('Print error:', error);
+    if (error instanceof SyntaxError) {
+      return NextResponse.json(
+        { error: 'Variation specifications must contain valid JSON.' },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
-      { error: error.message || 'Failed to send to printer.' },
+      { error: 'Failed to prepare the print job. Check the printer settings and variation details.' },
       { status: 500 }
     );
   }

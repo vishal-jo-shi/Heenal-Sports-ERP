@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { usePrinter } from '@/lib/printer/PrinterContext';
 
 export default function PrinterMenuButton() {
@@ -10,12 +9,12 @@ export default function PrinterMenuButton() {
     connecting,
     supported,
     lastMessage,
+    menuOpen,
+    setMenuOpen,
     connect,
     disconnect,
     setMode,
-    clearMessage,
   } = usePrinter();
-  const [open, setOpen] = useState(false);
 
   const connected = Boolean(printer);
 
@@ -23,10 +22,9 @@ export default function PrinterMenuButton() {
     <div className="relative">
       <button
         type="button"
-        onClick={() => {
-          setOpen((v) => !v);
-          clearMessage();
-        }}
+        onClick={() => setMenuOpen(!menuOpen)}
+        aria-label={connected ? `Printer settings: ${printer?.name} connected` : 'Connect printer'}
+        aria-expanded={menuOpen}
         title={connected ? `Printer: ${printer?.name}` : 'Connect printer'}
         className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border transition ${
           connected
@@ -45,16 +43,16 @@ export default function PrinterMenuButton() {
         />
       </button>
 
-      {open && (
+      {menuOpen && (
         <>
           {/* backdrop to close */}
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
           <div className="absolute right-0 z-50 mt-2 w-72 rounded-xl border bg-white p-4 shadow-lg">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-sm font-black text-gray-900">Printer</h3>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={() => setMenuOpen(false)}
                 className="text-xs text-gray-400 hover:text-gray-700"
               >
                 ✕

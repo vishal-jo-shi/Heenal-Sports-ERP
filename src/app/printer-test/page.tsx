@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import PrinterModal from '@/components/printer/PrinterModal';
 import PrinterMenuButton from '@/components/printer/PrinterMenuButton';
-import { PrinterProvider } from '@/lib/printer/PrinterContext';
-import { LabelItem, PrinterMode, ReceiptPayload } from '@/lib/printer/types';
+import { usePrinter } from '@/lib/printer/PrinterContext';
+import { LabelItem, ReceiptPayload } from '@/lib/printer/types';
 
 const SAMPLE_LABELS: LabelItem[] = [
   {
@@ -41,12 +41,11 @@ const SAMPLE_RECEIPT: ReceiptPayload = {
 };
 
 export default function PrinterTestPage() {
-  const [mode, setMode] = useState<PrinterMode>('LABEL');
+  const { mode, setMode } = usePrinter();
   const [showModal, setShowModal] = useState(false);
 
   return (
-    <PrinterProvider>
-      <div className="mx-auto max-w-xl space-y-6 p-4 sm:p-8">
+    <div className="mx-auto max-w-xl space-y-6 p-4 sm:p-8">
         <header className="flex items-start justify-between gap-3 border-b pb-4">
           <div>
             <h1 className="text-2xl font-black text-blue-600">Printer Module Test</h1>
@@ -91,7 +90,6 @@ export default function PrinterTestPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto">
           <div className="w-full max-w-md my-auto">
             <PrinterModal
-              defaultMode={mode}
               labels={mode === 'LABEL' ? SAMPLE_LABELS : []}
               receipt={mode === 'RECEIPT' ? SAMPLE_RECEIPT : undefined}
               onClose={() => setShowModal(false)}
@@ -106,7 +104,6 @@ export default function PrinterTestPage() {
         <p>2. Tap &quot;Open Printer Modal&quot; to design a label / receipt.</p>
         <p>3. Switch Label/Receipt mode, drag fields, set copies, then Print.</p>
       </div>
-      </div>
-    </PrinterProvider>
+    </div>
   );
 }

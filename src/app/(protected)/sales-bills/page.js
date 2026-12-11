@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useUserRole } from '@/components/UserRoleContext';
+import Skeleton, { TableBodySkeleton } from '@/components/Skeleton';
+import { errorFromResponse } from '@/lib/client-error';
 
 export default function SalesBillsPage() {
   const { role } = useUserRole();
@@ -26,8 +28,8 @@ export default function SalesBillsPage() {
         const params = new URLSearchParams({ page: String(page) });
         if (search) params.set('search', search);
         const response = await fetch(`/api/invoices?${params.toString()}`);
+        if (!response.ok) throw await errorFromResponse(response, 'Could not load sales bills.');
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not load sales bills.');
         if (!active) return;
         setBills(Array.isArray(result.bills) ? result.bills : []);
         setTotalPages(result.totalPages || 1);
@@ -94,34 +96,46 @@ export default function SalesBillsPage() {
       <section className="overflow-hidden rounded-xl border bg-white">
         <div className="flex items-center justify-between border-b p-4">
           <h2 className="font-bold">{todayOnly ? "Today's bills" : "Sales bill history"}</h2>
-          <span className="text-xs text-gray-500">{totalCount} matching {totalCount === 1 ? 'bill' : 'bills'}</span>
+          <span className="text-xs text-gray-500">
+            {loading ? (
+              <Skeleton className="inline-block h-3 w-24 align-middle" />
+            ) : (
+              <>{totalCount} matching {totalCount === 1 ? 'bill' : 'bills'}</>
+            )}
+          </span>
         </div>
-        {loading ? (
-          <p className="p-8 text-center text-sm font-semibold text-blue-600">Loading sales bills…</p>
-        ) : error ? (
-          <p role="alert" className="p-8 text-center text-sm text-red-600">{error}</p>
-        ) : bills.length === 0 ? (
-          <p className="p-8 text-center text-sm text-gray-500">
-            {search
-              ? 'No sales bills match this search.'
-              : todayOnly
-                ? 'No sales bills have been created today.'
-                : 'No sales bills have been created yet.'}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+              <tr>
+                <th className="p-3">Bill number</th>
+                <th className="p-3">Date</th>
+                <th className="p-3 text-right">Lines</th>
+                <th className="p-3 text-right">Base units</th>
+                <th className="p-3 text-right">Total</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Details</th>
+              </tr>
+            </thead>
+            {loading ? (
+              <TableBodySkeleton rows={5} columns={7} cellClassName="p-3" />
+            ) : error ? (
+              <tbody>
+                <tr><td colSpan="7" role="alert" className="p-8 text-center text-sm text-red-600">{error}</td></tr>
+              </tbody>
+            ) : bills.length === 0 ? (
+              <tbody>
                 <tr>
-                  <th className="p-3">Bill number</th>
-                  <th className="p-3">Date</th>
-                  <th className="p-3 text-right">Lines</th>
-                  <th className="p-3 text-right">Units</th>
-                  <th className="p-3 text-right">Total</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Details</th>
+                  <td colSpan="7" className="p-8 text-center text-sm text-gray-500">
+                    {search
+                      ? 'No sales bills match this search.'
+                      : todayOnly
+                        ? 'No sales bills have been created today.'
+                        : 'No sales bills have been created yet.'}
+                  </td>
                 </tr>
-              </thead>
+              </tbody>
+            ) : (
               <tbody className="divide-y">
                 {bills.map(bill => (
                   <tr key={bill.id} className="hover:bg-gray-50">
@@ -141,9 +155,9 @@ export default function SalesBillsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
-        )}
+            )}
+          </table>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t p-3 text-xs text-gray-600">
           <span>Page {page} of {totalPages}</span>
           <div className="flex gap-2">

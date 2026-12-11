@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import QrCodeImage from '@/components/QrCodeImage';
 import { useUserRole } from '@/components/UserRoleContext';
-import { TableSkeleton, PageHeaderSkeleton, FilterFormSkeleton, FilterBarSkeleton, CardSkeleton } from '@/components/Skeleton';
+import Skeleton, { TableBodySkeleton } from '@/components/Skeleton';
 import { usePrinter } from '@/lib/printer/PrinterContext';
 import { buildLabelTspl } from '@/lib/printer/tspl-label';
 import LabelDesigner from '@/components/printer/LabelDesigner';
@@ -50,6 +50,9 @@ export default function Dashboard() {
   const [editSpecRows, setEditSpecRows] = useState([]);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingBatchId, setDeletingBatchId] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteNotice, setDeleteNotice] = useState('');
   const [qrItem, setQrItem] = useState(null);
   const [qrRows, setQrRows] = useState([]);
   const [qrError, setQrError] = useState('');
@@ -58,19 +61,19 @@ export default function Dashboard() {
     brand_name: false,
     sku: true,
     specifications: true,
+    custom_text: false,
+    location: false,
     starting_price: false,
     available_qty: false,
     qr_code: true
   });
   const [labelSpecKeys, setLabelSpecKeys] = useState({});
+  const [customLabelText, setCustomLabelText] = useState('');
+  const [selectedLabelLocationId, setSelectedLabelLocationId] = useState('');
+  const [labelStyles, setLabelStyles] = useState({});
   const [selectedQrRow, setSelectedQrRow] = useState(null);
   const [printRows, setPrintRows] = useState([]);
   const [copyCount, setCopyCount] = useState(1);
-
-  // Dashboard QR labels default the global printer to LABEL (TSPL) mode.
-  useEffect(() => {
-    setMode('LABEL');
-  }, [setMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -109,12 +112,11 @@ export default function Dashboard() {
           lastError = error;
           const detail = messageForClientFailure(error, 'Inventory could not be loaded. Please try again.');
           const canRetry = error?.retryable !== false && attempt < maxAttempts && error?.status !== 400;
-          console.error('Inventory load error:', error);
           if (!canRetry) {
+            console.error('Inventory load error:', error);
             setLoadError(detail);
             return;
           }
-          setLoadError(`${detail} Retrying automatically (${attempt + 1} of ${maxAttempts}).`);
           await new Promise(resolve => setTimeout(resolve, 700 * attempt));
         }
       }
@@ -243,14 +245,49 @@ export default function Dashboard() {
     }
   };
 
+  const handleDeleteBatch = async item => {
+    const quantity = Number(item.on_hand_qty) || 0;
+    const confirmed = window.confirm(
+      `Delete batch ${item.batch_number} for ${item.product_name} (${item.sku}) at ${item.location_display || 'its current location'}? This permanently removes ${quantity} unit(s) from stock. Batches with sales, returns, transfers, or serialized-stock history cannot be deleted.`
+    );
+    if (!confirmed) return;
+
+    setDeletingBatchId(item.batch_id);
+    setDeleteError('');
+    setDeleteNotice('');
+    try {
+      const response = await fetch('/api/inventory', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batch_id: item.batch_id,
+          expected_on_hand_qty: quantity
+        })
+      });
+      if (!response.ok) throw await errorFromResponse(response, 'Could not delete the batch.');
+      setDeleteNotice(
+        `Batch ${item.batch_number} was deleted. ${quantity} unit(s) were removed from inventory.`
+      );
+      setReloadKey(key => key + 1);
+    } catch (deleteError) {
+      setDeleteError(deleteError.message || 'Could not delete the batch.');
+    } finally {
+      setDeletingBatchId(null);
+    }
+  };
+
   const openQrLabels = (item) => {
-    const specs = typeof item.specs === 'string' ? JSON.parse(item.specs) : (item.specs || {});
+    const sharedSpecs = typeof item.shared_specs === 'string' ? JSON.parse(item.shared_specs) : (item.shared_specs || {});
+    const variationSpecs = typeof item.specs === 'string' ? JSON.parse(item.specs) : (item.specs || {});
+    const specs = { ...sharedSpecs, ...variationSpecs };
     const row = {
       variant_id: item.variant_id,
       sku: item.sku,
       qr_code: item.qr_code,
-      specs: item.specs,
+      specs,
+      base_unit: item.base_unit || 'units',
       selling_price: item.selling_price,
+      starting_price: item.selling_price,
       available_qty: item.on_hand_qty ?? item.available_qty ?? 0
     };
     setQrItem(item);
@@ -259,6 +296,21 @@ export default function Dashboard() {
     setPrintRows([]);
     setCopyCount(1);
     setQrError('');
+    const locationCodes = String(item.location_display || '')
+      .split(',')
+      .map(code => code.trim())
+      .filter(Boolean);
+    const matchingLocations = filterOptions.locations.filter(location =>
+      location.parent_location_id !== null && locationCodes.includes(location.location_code)
+    );
+    const initialLocationId = item.location_id
+      ? String(item.location_id)
+      : matchingLocations.length === 1
+        ? String(matchingLocations[0].id)
+        : '';
+    setSelectedLabelLocationId(initialLocationId);
+    setCustomLabelText('');
+    setLabelOptions(current => ({ ...current, location: Boolean(initialLocationId) }));
     const specificationKeys = Object.keys(specs);
     setLabelSpecKeys(Object.fromEntries(specificationKeys.map(key => [key, true])));
   };
@@ -272,6 +324,10 @@ export default function Dashboard() {
     const specsText = enabledSpecKeys
       .map((key) => `${key}: ${specs[key]}`)
       .join(' | ');
+    const selectedLocation = filterOptions.locations.find(location =>
+      String(location.id) === selectedLabelLocationId
+    );
+    const locationCode = selectedLocation?.location_code || '';
     if (printer) {
       const designItem = {
         productName: qrItem?.product_name || '',
@@ -280,21 +336,36 @@ export default function Dashboard() {
         specs,
         enabledSpecKeys,
         specsText,
+        customText: customLabelText,
+        location: locationCode,
         price: selectedQrRow.selling_price ?? '',
         qty: selectedQrRow.available_qty ?? '',
         qrData: selectedQrRow.qr_code || '',
       };
-      const tspl = buildLabelTspl(designItem, enabledFields, labelPositions, copies);
+      const tspl = buildLabelTspl(designItem, enabledFields, labelPositions, copies, labelStyles);
+      await setMode('LABEL');
       await printPayload(tspl);
       return;
     }
     // Fallback: browser print of the visual sticker.
-    const nextPrintRows = Array.from({ length: copies }, () => selectedQrRow);
+    const nextPrintRows = Array.from({ length: copies }, () => ({
+      ...selectedQrRow,
+      custom_text: customLabelText,
+      location_code: locationCode,
+    }));
     setPrintRows(nextPrintRows);
     setTimeout(() => window.print(), 50);
   };
 
   const safeInventory = Array.isArray(inventory) ? inventory : [];
+  const qrLocationCodes = String(qrItem?.location_display || '')
+    .split(',')
+    .map(code => code.trim())
+    .filter(Boolean);
+  const labelLocationOptions = filterOptions.locations.filter(location =>
+    location.parent_location_id !== null &&
+    (qrLocationCodes.length === 0 || qrLocationCodes.includes(location.location_code))
+  );
 
   return (
     <div className="space-y-6 text-gray-900">
@@ -335,6 +406,8 @@ export default function Dashboard() {
           </button>
         </div>
       )}
+      {deleteError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{deleteError}</div>}
+      {deleteNotice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{deleteNotice}</div>}
 
       {isAdmin && <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-3">
         <span className="mr-2 text-xs font-bold text-gray-500">Display inventory:</span>
@@ -435,7 +508,9 @@ export default function Dashboard() {
               <option value="">All locations</option>
               {filterOptions.locations.map(location => (
                 <option key={location.id} value={location.id}>
-                  {location.parent_location_id === null ? `Warehouse / counter: ${location.location_name}` : `↳ ${location.display_name}`}
+                  {location.parent_location_id === null
+                    ? `Warehouse / counter: ${location.location_name}`
+                    : `↳ ${location.display_name} · ${location.location_code}`}
                 </option>
               ))}
             </select>
@@ -462,35 +537,32 @@ export default function Dashboard() {
             Clear
           </button>
           <span className="ml-auto text-xs text-gray-500">
-            {totalCount} matching {totalCount === 1 ? 'record' : 'records'}
+            {loading ? (
+              <Skeleton className="inline-block h-3 w-24 align-middle" />
+            ) : (
+              <>{totalCount} matching {totalCount === 1 ? 'record' : 'records'}</>
+            )}
           </span>
         </div>
       </form>
 
       {/* Main Table Layout View */}
       <div className="bg-white rounded-xl border overflow-hidden shadow-xs relative">
-        {loading && (
-          <div className="p-6">
-            <PageHeaderSkeleton />
-            <FilterFormSkeleton />
-            <div className="mt-4">
-              <TableSkeleton rows={5} columns={6} />
-            </div>
-            <FilterBarSkeleton />
-          </div>
-        )}
-          <div className="overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-gray-500">
             <thead className="text-xs uppercase bg-gray-50 border-b text-gray-600 font-bold">
               <tr>
                 <th className="px-3 py-3.5 sm:px-6">SKU / Matrix Variant</th>
                 <th className="px-3 py-3.5 sm:px-6">{isAdmin ? (viewMode === 'batch' ? 'Logistics Lot Info' : 'Stock batches') : 'Product stock'}</th>
                 <th className="px-3 py-3.5 sm:px-6">Warehouse Storage Node</th>
-                <th className="px-3 py-3.5 text-right sm:px-6">{!isAdmin ? 'Selling price' : viewMode === 'batch' ? 'Batch pricing' : 'Price ranges'}</th>
+                <th className="px-3 py-3.5 text-right sm:px-6">{!isAdmin ? 'Selling price / base unit' : viewMode === 'batch' ? 'Batch pricing / base unit' : 'Price ranges / base unit'}</th>
                 <th className="px-3 py-3.5 text-right sm:px-6">Live stock</th>
                 <th className="px-3 py-3.5 sm:px-6">Actions</th>
               </tr>
             </thead>
+            {loading ? (
+              <TableBodySkeleton rows={5} columns={6} className="divide-y text-gray-900" />
+            ) : (
             <tbody className="divide-y text-gray-900">
               {safeInventory.length === 0 ? (
                 <tr>
@@ -504,7 +576,9 @@ export default function Dashboard() {
                   const dateType = meta.warranty_expiry ? 'Warranty' : (meta.expiration_date ? 'Expiry' : 'Warranty');
                   const dateValue = meta.warranty_expiry || meta.expiration_date || 'No Expiry Set';
 
-                  const specsObj = typeof item.specs === 'string' ? JSON.parse(item.specs) : (item.specs || {});
+                  const sharedSpecs = typeof item.shared_specs === 'string' ? JSON.parse(item.shared_specs) : (item.shared_specs || {});
+                  const variationSpecs = typeof item.specs === 'string' ? JSON.parse(item.specs) : (item.specs || {});
+                  const specsObj = { ...sharedSpecs, ...variationSpecs };
                   const specsString = Object.entries(specsObj)
                     .map(([key, val]) => `${key}: ${val}`)
                     .join(' | ');
@@ -577,17 +651,17 @@ export default function Dashboard() {
                         {isAdmin && viewMode === 'variation' ? (
                           <div>
                             <div className="text-gray-400">Cost: {formatPriceRange(item.cost_price, item.max_cost_price)}</div>
-                            <div className="font-bold text-blue-700 mt-0.5">Price: ₹{Number(item.selling_price).toFixed(2)}</div>
+                            <div className="font-bold text-blue-700 mt-0.5">Price: ₹{Number(item.selling_price).toFixed(2)} / {item.base_unit || 'unit'}</div>
                             <div className="font-extrabold text-gray-900 mt-0.5">MRP: {formatPriceRange(item.mrp, item.max_mrp)}</div>
                           </div>
                         ) : isAdmin ? (
                           <div>
                             {item.batch_number && <div className="text-gray-400">Cost: ₹{Number(item.cost_price).toFixed(2)}</div>}
-                            <div className="font-bold text-blue-700 mt-0.5">Price: ₹{parseFloat(item.selling_price).toFixed(2)}</div>
+                            <div className="font-bold text-blue-700 mt-0.5">Price: ₹{parseFloat(item.selling_price).toFixed(2)} / {item.base_unit || 'unit'}</div>
                             {item.batch_number && <div className="font-extrabold text-gray-900 mt-0.5">MRP: ₹{Number(item.mrp).toFixed(2)}</div>}
                           </div>
                         ) : (
-                          <div className="font-bold text-blue-700">Price: ₹{Number(item.selling_price).toFixed(2)}</div>
+                          <div className="font-bold text-blue-700">Price: ₹{Number(item.selling_price).toFixed(2)} / {item.base_unit || 'unit'}</div>
                         )}
                       </td>
 
@@ -599,7 +673,7 @@ export default function Dashboard() {
                               ? 'bg-amber-100 text-amber-800 border border-amber-200'
                               : 'bg-green-50 text-green-800 border border-green-200'
                           }`}>
-                            {item.on_hand_qty} units
+                            {item.on_hand_qty} {item.base_unit || 'units'}
                           </span>
                         ) : (
                           <span className="text-gray-300 text-xs">No stock</span>
@@ -626,6 +700,16 @@ export default function Dashboard() {
                                 <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0 0v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 19h4m1-14h9V4h-9v5zm0 16h9v-5h-9v5z" /></svg>
                                 Details & QR labels
                               </button>
+                              {viewMode === 'batch' && item.batch_id != null && (
+                                <button
+                                  type="button"
+                                  disabled={deletingBatchId !== null}
+                                  onClick={() => handleDeleteBatch(item)}
+                                  className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {deletingBatchId === item.batch_id ? 'Deleting…' : 'Delete batch'}
+                                </button>
+                              )}
                             </>
                           ) : (
                             <button
@@ -643,6 +727,7 @@ export default function Dashboard() {
                 })
               )}
             </tbody>
+            )}
           </table>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-3 text-xs sm:px-4">
@@ -719,7 +804,9 @@ export default function Dashboard() {
                 </label>
               </div>
               <label className="block text-xs font-bold text-gray-500">
-                Variation selling price (shared across batches)
+                {editingItem.has_variable_prices
+                  ? `Variation selling price per ${editingItem.base_unit || 'base unit'} (₹)`
+                  : `Shared product selling price per ${editingItem.base_unit || 'base unit'} (₹)`}
                 <input
                   type="number"
                   min="0"
@@ -729,7 +816,11 @@ export default function Dashboard() {
                   onChange={e => setEditForm({ ...editForm, selling_price: e.target.value })}
                   className="mt-1 w-full rounded-lg border p-2.5 font-mono text-sm font-normal text-gray-900"
                 />
-                <span className="mt-1 block text-[10px] font-normal text-gray-500">This price is used for all future sales of this QR variation.</span>
+                <span className="mt-1 block text-[10px] font-normal text-gray-500">
+                  {editingItem.has_variable_prices
+                    ? 'This price applies to this variation across all batches.'
+                    : 'Changing this price updates every variation of this product; only use shared pricing when their base units match.'}
+                </span>
               </label>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -783,7 +874,7 @@ export default function Dashboard() {
                         <select required value={editForm.location_id} onChange={e => setEditForm({ ...editForm, location_id: e.target.value })} className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm font-normal text-gray-900">
                           <option value="">Select location</option>
                           {filterOptions.locations.filter(location => location.parent_location_id !== null).map(location => (
-                            <option key={location.id} value={location.id}>{location.display_name}</option>
+                            <option key={location.id} value={location.id}>{location.display_name} · {location.location_code}</option>
                           ))}
                         </select>
                       </label>
@@ -870,15 +961,60 @@ export default function Dashboard() {
                           price: selectedQrRow.selling_price ?? '',
                           qty: selectedQrRow.available_qty ?? '',
                           qrData: selectedQrRow.qr_code || '',
+                          customText: customLabelText,
+                          location: filterOptions.locations.find(location =>
+                            String(location.id) === selectedLabelLocationId
+                          )?.location_code || '',
                         }}
                         enabledFields={Object.keys(labelOptions).filter((key) => labelOptions[key])}
                         positions={labelPositions}
                         onPositionsChange={setLabelPositions}
+                        styles={labelStyles}
+                        onStylesChange={setLabelStyles}
                         copies={copyCount}
                         onCopiesChange={setCopyCount}
                       />
                     </div>
                   )}
+                  <div className="mt-3 grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-gray-700">
+                      Custom label text
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={customLabelText}
+                        onChange={event => {
+                          const value = event.target.value;
+                          setCustomLabelText(value);
+                          if (value) {
+                            setLabelOptions(current => ({ ...current, custom_text: true }));
+                          }
+                        }}
+                        placeholder="Type optional custom text"
+                        className="mt-1 w-full rounded-lg border bg-white px-2.5 py-2 text-sm font-normal text-gray-900"
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-gray-700">
+                      Product location
+                      <select
+                        value={selectedLabelLocationId}
+                        onChange={event => {
+                          setSelectedLabelLocationId(event.target.value);
+                          if (event.target.value) {
+                            setLabelOptions(current => ({ ...current, location: true }));
+                          }
+                        }}
+                        className="mt-1 w-full rounded-lg border bg-white px-2.5 py-2 text-sm font-normal text-gray-900"
+                      >
+                        <option value="">Select a sub-location</option>
+                        {labelLocationOptions.map(location => (
+                          <option key={location.id} value={location.id}>
+                            {location.display_name} · {location.location_code}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <h3 className="mt-3 text-xs font-bold text-gray-700">Sticker fields</h3>
                   <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
                     {[
@@ -886,6 +1022,8 @@ export default function Dashboard() {
                       ['brand_name', 'Brand'],
                       ['sku', 'SKU'],
                       ['specifications', 'Specifications'],
+                      ['custom_text', 'Custom text'],
+                      ['location', 'Location'],
                       ['starting_price', 'Selling price'],
                       ['available_qty', 'Available quantity']
                     ].map(([field, label]) => (
@@ -920,7 +1058,7 @@ export default function Dashboard() {
                 </div>
               )}
               {qrError ? <p className="mt-4 text-sm text-red-600">{qrError}</p> : (
-                <div className="mt-4 space-y-2">
+                <div className="qr-print-sticker-list hidden print:block mt-4 space-y-2">
                   {(() => {
                     const previewRows = printRows.length > 0 ? printRows : (selectedQrRow ? [selectedQrRow] : []);
                     if (previewRows.length === 0) {
@@ -937,11 +1075,13 @@ export default function Dashboard() {
                             {labelOptions.specifications && Object.entries(specs)
                               .filter(([key]) => labelSpecKeys[key] !== false)
                               .map(([key, value]) => <div key={key}>{key}: {String(value)}</div>)}
+                            {labelOptions.custom_text && row.custom_text && <div>{row.custom_text}</div>}
+                            {labelOptions.location && row.location_code && <div>Location: {row.location_code}</div>}
                             {labelOptions.starting_price && row.starting_price !== null && (
-                              <div className="font-semibold">From ₹{Number(row.starting_price).toFixed(2)}</div>
+                              <div className="font-semibold">From ₹{Number(row.starting_price).toFixed(2)} / {row.base_unit || 'unit'}</div>
                             )}
                             {labelOptions.available_qty && (
-                              <div>Available: {row.available_qty}</div>
+                              <div>Available: {row.available_qty} {row.base_unit || 'units'}</div>
                             )}
                             <div className="qr-sticker-number font-mono">{row.qr_code}</div>
                           </div>

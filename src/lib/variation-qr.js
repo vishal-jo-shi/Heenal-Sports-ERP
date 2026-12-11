@@ -30,6 +30,15 @@ export async function assertQrCodeAvailable(client, code, { excludeVariationId =
   if (result.rowCount > 0) {
     throw new Error(`QR code ${code} is already assigned to another variation.`);
   }
+  const deletedCode = await client.query(
+    `SELECT 1
+     FROM inventory_record_deletion_audit
+     WHERE record_type = 'variation' AND qr_code_snapshot = $1`,
+    [code]
+  );
+  if (deletedCode.rowCount > 0) {
+    throw new Error(`QR code ${code} was previously used and cannot be reassigned.`);
+  }
 }
 
 export function createRandomVariationQrCode(length = QR_CODE_MIN_LENGTH) {
@@ -63,7 +72,11 @@ export async function generateUniqueVariationQrCode(client) {
     );
     const code = createRandomVariationQrCode(length);
     const existingCode = await client.query(
-      "SELECT 1 FROM variations WHERE qr_code = $1",
+      `SELECT 1 FROM variations WHERE qr_code = $1
+       UNION ALL
+       SELECT 1 FROM inventory_record_deletion_audit
+       WHERE record_type = 'variation' AND qr_code_snapshot = $1
+       LIMIT 1`,
       [code]
     );
     if (existingCode.rowCount === 0) return code;

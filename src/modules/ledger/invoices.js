@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
+import { centsForSaleUnit, convertToBaseUnits } from "@/modules/products/units";
 
-export async function createSalesInvoice(items, createdByEmail) {
+export async function createSalesInvoice(items, createdByEmail, locationId) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
     throw new Error("Add between 1 and 100 scanned product variations before completing the sale.");
   }
@@ -8,26 +9,39 @@ export async function createSalesInvoice(items, createdByEmail) {
   const normalizedItems = items.map((item) => {
     const qrCode = typeof item?.qr_code === "string" ? item.qr_code.trim() : "";
     const quantity = Number(item?.quantity);
+    const packageOptionId = item?.package_option_id == null || String(item.package_option_id).trim() === ""
+      ? null
+      : Number(item.package_option_id);
     if (!/^\d{11,20}$/.test(qrCode) ||
-        !Number.isSafeInteger(quantity) || quantity < 1) {
+        !Number.isSafeInteger(quantity) || quantity < 1 ||
+        (packageOptionId !== null && (!Number.isSafeInteger(packageOptionId) || packageOptionId < 1))) {
       throw new Error("Each sales bill line must have a valid numeric QR code and quantity.");
     }
-    return { qrCode, quantity };
+    return { qrCode, quantity, packageOptionId };
   });
-  const uniqueQrCodes = new Set(normalizedItems.map(item => item.qrCode));
-  if (uniqueQrCodes.size !== normalizedItems.length) {
-    throw new Error("Combine quantities for the same variation QR code into one checkout line.");
+  const uniqueLines = new Set(normalizedItems.map(item => `${item.qrCode}:${item.packageOptionId || "base"}`));
+  if (uniqueLines.size !== normalizedItems.length) {
+    throw new Error("Combine quantities for the same variation and selling unit into one checkout line.");
   }
   if (normalizedItems.reduce((sum, item) => sum + item.quantity, 0) > 1000) {
-    throw new Error("A checkout cannot exceed 1,000 units.");
+    throw new Error("A checkout cannot exceed 1,000 selling units.");
+  }
+  const sellingLocationId = Number(locationId);
+  if (!Number.isSafeInteger(sellingLocationId) || sellingLocationId < 1) {
+    throw new Error("Select the location completing this sale.");
   }
 
   return db.transaction(async (client) => {
-    const qrCodes = normalizedItems.map(item => item.qrCode);
+    const locationResult = await client.query(
+      "SELECT id FROM location_master WHERE id = $1 AND parent_location_id IS NOT NULL FOR SHARE",
+      [sellingLocationId]
+    );
+    if (locationResult.rowCount !== 1) throw new Error("Select a valid selling sub-location.");
+    const qrCodes = [...new Set(normalizedItems.map(item => item.qrCode))];
     const variationsResult = await client.query(
       `SELECT
          v.id AS variation_id, v.qr_code, v.sku, v.specs, v.product_id,
-         v.selling_price, p.product_name, p.brand_id,
+         v.selling_price, v.base_unit, p.product_name, p.brand_id,
          COALESCE(bm.brand_name, 'Unknown') AS brand_name
        FROM variations v
        JOIN products p ON v.product_id = p.id
@@ -37,30 +51,46 @@ export async function createSalesInvoice(items, createdByEmail) {
        FOR UPDATE OF v`,
       [qrCodes]
     );
-    if (variationsResult.rowCount !== normalizedItems.length) {
+    if (variationsResult.rowCount !== qrCodes.length) {
       throw new Error("One or more variation QR codes were not found.");
     }
 
-    const requestedByVariation = new Map(
-      normalizedItems.map(item => [
-        variationsResult.rows.find(variation => variation.qr_code === item.qrCode).variation_id,
-        item
-      ])
-    );
+    const variationByQr = new Map(variationsResult.rows.map(variation => [variation.qr_code, variation]));
+    const requestedOptionIds = normalizedItems
+      .map(item => item.packageOptionId)
+      .filter(id => id !== null);
+    const optionsResult = requestedOptionIds.length
+      ? await client.query(
+          `SELECT id, variation_id, pack_name, units_per_pack, selling_price
+           FROM variation_pack_options
+           WHERE id = ANY($1::integer[]) AND is_active = TRUE
+           FOR SHARE`,
+          [requestedOptionIds]
+        )
+      : { rows: [] };
+    const optionById = new Map(optionsResult.rows.map(option => [Number(option.id), option]));
+    if (optionById.size !== new Set(requestedOptionIds).size) {
+      throw new Error("One or more selected pack options are unavailable.");
+    }
     const batchesResult = await client.query(
       `SELECT
-         b.id AS batch_id, b.variation_id, b.batch_number, b.on_hand_qty,
+         b.id AS batch_id, b.variation_id,
+         COALESCE(origin_batch.batch_number, b.batch_number) AS batch_number,
+         b.on_hand_qty,
          b.cost_price, b.mrp, b.received_date,
          v.sku, v.specs, v.product_id, v.qr_code,
          p.product_name, COALESCE(bm.brand_name, 'Unknown') AS brand_name
        FROM batches b
+       LEFT JOIN batches origin_batch ON origin_batch.id = b.origin_batch_id
        JOIN variations v ON v.id = b.variation_id
        JOIN products p ON p.id = v.product_id
        LEFT JOIN brand_master bm ON p.brand_id = bm.id
-       WHERE b.variation_id = ANY($1::integer[]) AND b.on_hand_qty > 0
+       WHERE b.variation_id = ANY($1::integer[])
+         AND b.location_id = $2
+         AND b.on_hand_qty > 0
        ORDER BY b.received_date, b.created_at, b.id
        FOR UPDATE OF b`,
-      [[...requestedByVariation.keys()]]
+      [variationsResult.rows.map(variation => variation.variation_id), sellingLocationId]
     );
     const batchesByVariation = new Map();
     for (const batch of batchesResult.rows) {
@@ -68,82 +98,141 @@ export async function createSalesInvoice(items, createdByEmail) {
       list.push(batch);
       batchesByVariation.set(batch.variation_id, list);
     }
-    const allocatedLines = [];
-    for (const variation of variationsResult.rows) {
-      const requestItem = requestedByVariation.get(variation.variation_id);
-      const batches = batchesByVariation.get(variation.variation_id) || [];
-      const availableQty = batches.reduce((sum, batch) => sum + Number(batch.on_hand_qty), 0);
-      if (availableQty < requestItem.quantity) {
-        throw new Error(`${variation.sku} has only ${availableQty} unit(s) available.`);
+    const remainingByBatch = new Map(
+      batchesResult.rows.map(batch => [Number(batch.batch_id), Number(batch.on_hand_qty)])
+    );
+    const plans = [];
+    let totalAmountCents = 0;
+    let totalBaseQuantity = 0;
+    for (const requestItem of normalizedItems) {
+      const variation = variationByQr.get(requestItem.qrCode);
+      const packageOption = requestItem.packageOptionId === null
+        ? null
+        : optionById.get(requestItem.packageOptionId);
+      if (packageOption && Number(packageOption.variation_id) !== Number(variation.variation_id)) {
+        throw new Error("The selected pack option does not belong to this variation.");
       }
 
-      let remaining = requestItem.quantity;
+      const unitsPerSaleUnit = packageOption ? Number(packageOption.units_per_pack) : 1;
+      const baseQuantity = convertToBaseUnits(requestItem.quantity, unitsPerSaleUnit);
+      totalBaseQuantity += baseQuantity;
+      if (totalBaseQuantity > 1000) {
+        throw new Error("A checkout cannot exceed 1,000 base units.");
+      }
+      const batches = batchesByVariation.get(variation.variation_id) || [];
+      const availableQty = batches.reduce(
+        (sum, batch) => sum + (remainingByBatch.get(Number(batch.batch_id)) || 0),
+        0
+      );
+      if (availableQty < baseQuantity) {
+        throw new Error(`${variation.sku} has only ${availableQty} ${variation.base_unit || "base unit"}(s) available.`);
+      }
+
+      const sellingPriceCents = centsForSaleUnit(variation.selling_price, packageOption);
+      const lineTotalCents = sellingPriceCents * requestItem.quantity;
+      if (!Number.isSafeInteger(lineTotalCents) || lineTotalCents > 9999999999) {
+        throw new Error(`The line total for ${variation.sku} exceeds the supported bill amount.`);
+      }
+      totalAmountCents += lineTotalCents;
+      if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents > 999999999999) {
+        throw new Error("The sales bill total exceeds the supported amount.");
+      }
+
+      let remaining = baseQuantity;
+      const allocations = [];
       for (const batch of batches) {
         if (!remaining) break;
-        const allocatedQty = Math.min(remaining, Number(batch.on_hand_qty));
-        allocatedLines.push({
-          ...batch,
-          qr_code: variation.qr_code,
-          variation_id: variation.variation_id,
-          specs: variation.specs,
-          product_id: variation.product_id,
-          product_name: variation.product_name,
-          brand_name: variation.brand_name,
-          quantity: allocatedQty,
-          sellingPrice: Number(variation.selling_price)
-        });
+        const batchId = Number(batch.batch_id);
+        const batchAvailable = remainingByBatch.get(batchId) || 0;
+        if (!batchAvailable) continue;
+        const allocatedQty = Math.min(remaining, batchAvailable);
+        allocations.push({ ...batch, quantity: allocatedQty });
+        remainingByBatch.set(batchId, batchAvailable - allocatedQty);
         remaining -= allocatedQty;
       }
+      plans.push({
+        ...variation,
+        qr_code: variation.qr_code,
+        quantity: baseQuantity,
+        soldQuantity: requestItem.quantity,
+        unitsPerSaleUnit,
+        saleUnitLabel: packageOption?.pack_name || variation.base_unit || "units",
+        packageOptionId: packageOption?.id || null,
+        sellingPriceCents,
+        lineTotalCents,
+        allocations
+      });
     }
 
     const invoiceInsert = await client.query(
-      "INSERT INTO sales_invoices (total_amount, created_by_email) VALUES (0, $1) RETURNING id",
-      [createdByEmail]
+      "INSERT INTO sales_invoices (total_amount, location_id, created_by_email) VALUES (0, $1, $2) RETURNING id",
+      [sellingLocationId, createdByEmail]
     );
     const invoiceId = invoiceInsert.rows[0].id;
     const invoiceNumber = `BILL-${new Date().getFullYear()}-${String(invoiceId).padStart(6, "0")}`;
-    let totalAmountCents = 0;
 
-    for (const [index, item] of allocatedLines.entries()) {
+    for (const [index, item] of plans.entries()) {
+      const firstAllocation = item.allocations[0];
+      const weightedCostCents = Math.round(item.allocations.reduce(
+        (sum, allocation) => sum + Math.round(Number(allocation.cost_price) * 100) * allocation.quantity,
+        0
+      ) / item.quantity);
+      const weightedMrpCents = Math.round(item.allocations.reduce(
+        (sum, allocation) => sum + Math.round(Number(allocation.mrp) * 100) * allocation.quantity,
+        0
+      ) / item.quantity);
       const line = await client.query(
         `INSERT INTO sales_invoice_lines (
            invoice_id, line_number, barcode, product_id, variation_id, batch_id,
            product_name_snapshot, brand_snapshot, sku_snapshot, specs_snapshot,
-           batch_number_snapshot, quantity, selling_price, cost_price_snapshot, mrp_snapshot
+           batch_number_snapshot, quantity, sold_quantity, units_per_sold_unit,
+           sold_unit_label, base_unit_snapshot, package_option_id, selling_price,
+           base_unit_selling_price_snapshot, line_total,
+           cost_price_snapshot, mrp_snapshot
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
          RETURNING id`,
         [
           invoiceId, index + 1, item.qr_code, item.product_id, item.variation_id,
-          item.batch_id, item.product_name, item.brand_name, item.sku,
-          JSON.stringify(item.specs || {}), item.batch_number, item.quantity, item.sellingPrice,
-          item.cost_price, item.mrp
+          firstAllocation.batch_id, item.product_name, item.brand_name, item.sku,
+          JSON.stringify(item.specs || {}), firstAllocation.batch_number, item.quantity,
+          item.soldQuantity, item.unitsPerSaleUnit, item.saleUnitLabel,
+          item.base_unit || "units", item.packageOptionId,
+          (item.sellingPriceCents / 100).toFixed(2),
+          Number(item.selling_price).toFixed(2),
+          (item.lineTotalCents / 100).toFixed(2), (weightedCostCents / 100).toFixed(2),
+          (weightedMrpCents / 100).toFixed(2)
         ]
       );
       const invoiceLineId = line.rows[0].id;
-      totalAmountCents += Math.round(item.sellingPrice * 100) * item.quantity;
-
-      const batchUpdate = await client.query(
-        "UPDATE batches SET on_hand_qty = on_hand_qty - $1 WHERE id = $2 AND on_hand_qty >= $1",
-        [item.quantity, item.batch_id]
-      );
-      if (batchUpdate.rowCount !== 1) {
-        throw new Error(`Stock changed while processing ${item.sku}; no invoice was completed.`);
+      for (const allocation of item.allocations) {
+        const batchUpdate = await client.query(
+          "UPDATE batches SET on_hand_qty = on_hand_qty - $1 WHERE id = $2 AND on_hand_qty >= $1",
+          [allocation.quantity, allocation.batch_id]
+        );
+        if (batchUpdate.rowCount !== 1) {
+          throw new Error(`Stock changed while processing ${item.sku}; no invoice was completed.`);
+        }
+        await client.query(
+          `INSERT INTO sales_invoice_line_allocations (invoice_line_id, batch_id, quantity)
+           VALUES ($1, $2, $3)`,
+          [invoiceLineId, allocation.batch_id, allocation.quantity]
+        );
+        await client.query(
+          `INSERT INTO transactions (
+             transaction_type, scanned_barcode, quantity, product_name_snapshot, brand_snapshot,
+             sku_snapshot, specs_snapshot, batch_number_snapshot, cost_price_snapshot,
+             selling_price_snapshot, mrp_snapshot, product_id, variation_id, batch_id, invoice_line_id
+           )
+           VALUES ('OUT', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+          [
+            item.qr_code, allocation.quantity, item.product_name, item.brand_name, item.sku,
+            JSON.stringify(item.specs || {}), allocation.batch_number, allocation.cost_price,
+            item.selling_price, allocation.mrp, item.product_id, item.variation_id,
+            allocation.batch_id, invoiceLineId
+          ]
+        );
       }
-
-      await client.query(
-        `INSERT INTO transactions (
-           transaction_type, scanned_barcode, quantity, product_name_snapshot, brand_snapshot,
-           sku_snapshot, specs_snapshot, batch_number_snapshot, cost_price_snapshot,
-           selling_price_snapshot, mrp_snapshot, product_id, variation_id, batch_id, invoice_line_id
-         )
-         VALUES ('OUT', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-        [
-          item.qr_code, item.quantity, item.product_name, item.brand_name, item.sku,
-          JSON.stringify(item.specs || {}), item.batch_number, item.cost_price,
-          item.sellingPrice, item.mrp, item.product_id, item.variation_id, item.batch_id, invoiceLineId
-        ]
-      );
     }
 
     await client.query(
@@ -167,8 +256,19 @@ export async function getSalesInvoice(
        i.id, i.invoice_number, i.total_amount, i.status, i.created_at,
        l.id AS line_id, l.line_number, l.barcode, l.quantity, l.returned_quantity, l.product_name_snapshot,
        l.brand_snapshot, l.sku_snapshot, l.specs_snapshot,
-       ${includeCost ? "l.batch_number_snapshot" : "NULL::varchar"} AS batch_number_snapshot,
-       l.selling_price,
+       ${includeCost ? `COALESCE((
+         SELECT STRING_AGG(batch_names.batch_number, ', ')
+         FROM (
+           SELECT DISTINCT COALESCE(origin.batch_number, batch.batch_number) AS batch_number
+           FROM sales_invoice_line_allocations allocation
+           JOIN batches batch ON batch.id = allocation.batch_id
+           LEFT JOIN batches origin ON origin.id = batch.origin_batch_id
+           WHERE allocation.invoice_line_id = l.id
+           ORDER BY batch_number
+         ) batch_names
+       ), l.batch_number_snapshot)` : "NULL::varchar"} AS batch_number_snapshot,
+       l.sold_quantity, l.units_per_sold_unit, l.sold_unit_label, l.base_unit_snapshot,
+       l.selling_price, l.base_unit_selling_price_snapshot, l.line_total,
        ${includeCost ? "l.cost_price_snapshot" : "NULL::numeric"} AS cost_price_snapshot,
        ${includeCost ? "l.mrp_snapshot" : "NULL::numeric"} AS mrp_snapshot,
        l.returned_at
@@ -196,6 +296,12 @@ export async function getSalesInvoice(
       line_number: row.line_number,
       barcode: row.barcode,
       quantity: row.quantity,
+      sold_quantity: row.sold_quantity,
+      units_per_sold_unit: row.units_per_sold_unit,
+      sold_unit_label: row.sold_unit_label,
+      base_unit: row.base_unit_snapshot,
+      line_total: row.line_total,
+      base_unit_selling_price: row.base_unit_selling_price_snapshot,
       returned_quantity: row.returned_quantity,
       product_name: row.product_name_snapshot,
       brand_name: row.brand_snapshot,
@@ -258,11 +364,11 @@ export async function getSalesBills({ search = "", page = 1, todayOnly = false }
   };
 }
 
-export async function getQrCodeDetails(qrCode, { includeCost = true } = {}) {
+export async function getQrCodeDetails(qrCode, { includeCost = true, locationId = null } = {}) {
   if (typeof qrCode !== "string" || !/^\d{11,20}$/.test(qrCode.trim())) return null;
   const result = await db.query(
     `SELECT
-       v.qr_code, v.id AS variant_id, v.sku, v.specs,
+      v.qr_code, v.id AS variant_id, v.sku, v.specs, v.base_unit,
        v.selling_price, p.id AS product_id, p.product_name,
        COALESCE(bm.brand_name, 'Unknown') AS brand_name,
        cm.category_name, scm.subcategory_name
@@ -275,22 +381,41 @@ export async function getQrCodeDetails(qrCode, { includeCost = true } = {}) {
     [qrCode.trim()]
   );
   if (!result.rows[0]) return null;
+  const locationFilter = locationId === null ? "" : "AND b.location_id = $2";
+  const parameters = locationId === null
+    ? [result.rows[0].variant_id]
+    : [result.rows[0].variant_id, locationId];
   const batches = await db.query(
     `SELECT b.on_hand_qty
-            ${includeCost ? `, b.id AS batch_id, b.batch_number, b.cost_price,
+            ${includeCost ? `, b.id AS batch_id,
+                 COALESCE(origin_batch.batch_number, b.batch_number) AS batch_number,
+                 b.cost_price,
                  b.mrp, b.supplier_manufacturer, b.received_date,
-                 lm.unique_location_code,
-                 CASE WHEN parent.id IS NULL THEN lm.location_name
-                      ELSE parent.location_name || ' / ' || lm.location_name END AS location_display` : ""}
+                 lm.location_code AS location_display` : ""}
      FROM batches b
      ${includeCost ? `LEFT JOIN location_master lm ON lm.id = b.location_id
-     LEFT JOIN location_master parent ON parent.id = lm.parent_location_id` : ""}
-     WHERE b.variation_id = $1 AND b.on_hand_qty > 0
+     LEFT JOIN batches origin_batch ON origin_batch.id = b.origin_batch_id` : ""}
+     WHERE b.variation_id = $1 ${locationFilter} AND b.on_hand_qty > 0
      ORDER BY b.received_date, b.created_at, b.id`,
+    parameters
+  );
+  const packageOptions = await db.query(
+    `SELECT id, pack_name, units_per_pack, selling_price
+     FROM variation_pack_options
+     WHERE variation_id = $1 AND is_active = TRUE
+     ORDER BY units_per_pack`,
     [result.rows[0].variant_id]
   );
+  const basePriceCents = centsForSaleUnit(result.rows[0].selling_price);
   return {
     ...result.rows[0],
+    pack_options: packageOptions.rows.map(option => ({
+      ...option,
+      effective_selling_price: (
+        centsForSaleUnit(result.rows[0].selling_price, option) / 100
+      ).toFixed(2)
+    })),
+    base_price_cents: basePriceCents,
     batches: batches.rows,
     available_qty: batches.rows.reduce((sum, batch) => sum + Number(batch.on_hand_qty), 0)
   };
@@ -302,7 +427,8 @@ export async function getProductQrLabels(productId) {
     throw new Error("A valid product identifier is required.");
   }
   const result = await db.query(
-    `SELECT v.qr_code, v.sku, v.specs, v.selling_price AS starting_price,
+    `SELECT v.qr_code, v.sku, v.specs, v.base_unit,
+            v.selling_price AS starting_price,
             COALESCE(SUM(b.on_hand_qty), 0)::integer AS available_qty
      FROM variations v
      LEFT JOIN batches b ON b.variation_id = v.id

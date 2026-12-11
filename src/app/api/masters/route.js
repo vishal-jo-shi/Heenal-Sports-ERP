@@ -1,5 +1,6 @@
 import { databaseFailureResponse, db, publicDatabaseError } from "@/lib/db";
 import { requireAdmin } from "@/lib/supabase/require-admin";
+import { randomUUID } from "node:crypto";
 
 // GET: Fetch lists from all masters to populate select input elements
 export async function GET() {
@@ -16,7 +17,7 @@ export async function GET() {
     const locations = await db.query(`
       SELECT
         location.id, location.parent_location_id, location.location_name,
-        location.unique_location_code,
+        location.location_code,
         parent.location_name AS parent_location_name,
         CASE
           WHEN parent.id IS NULL THEN location.location_name
@@ -50,9 +51,15 @@ export async function POST(request) {
   const authResponse = await requireAdmin();
   if (authResponse) return authResponse;
 
+  let body;
   try {
-    const body = await request.json();
-    if (!body || typeof body !== "object") {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "The master entry must contain valid JSON." }, { status: 400 });
+  }
+
+  try {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return Response.json({ error: "A master entry is required." }, { status: 400 });
     }
     const { target_master } = body;
@@ -82,7 +89,7 @@ export async function POST(request) {
       let parentLocation = null;
       if (parentId !== null) {
         const parentResult = await db.query(
-          "SELECT id, location_name, unique_location_code, parent_location_id FROM location_master WHERE id = $1",
+          "SELECT id, location_name, parent_location_id FROM location_master WHERE id = $1",
           [parentId]
         );
         parentLocation = parentResult.rows[0];
@@ -98,16 +105,15 @@ export async function POST(request) {
       if (!slug) {
         return Response.json({ error: "Location name must include at least one letter or number." }, { status: 400 });
       }
-      const codePrefix = parentLocation ? parentLocation.unique_location_code : "FAC";
-      const code = `${codePrefix}-${slug}`.slice(0, 100);
+      const code = `LOC-${parentId || "ROOT"}-${slug}-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
       const res = await db.query(
         `INSERT INTO location_master (
            facility_name, zone_aisle, shelf_bin, parent_location_id,
-           location_name, unique_location_code
+           location_name, location_code, unique_location_code
          )
-         VALUES ($1, NULL, NULL, $2, $3, $4)
-         RETURNING id, parent_location_id, location_name, unique_location_code`,
-        [parentLocation?.location_name || locationName, parentId, locationName, code]
+         VALUES ($1, NULL, NULL, $2, $3, $4, $5)
+         RETURNING id, parent_location_id, location_name, location_code`,
+        [parentLocation?.location_name || locationName, parentId, locationName, slug, code]
       );
       return Response.json({ success: true, item: res.rows[0] });
     }
@@ -186,8 +192,17 @@ export async function PATCH(request) {
   const authResponse = await requireAdmin();
   if (authResponse) return authResponse;
 
+  let body;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "The master update must contain valid JSON." }, { status: 400 });
+  }
+
+  try {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return Response.json({ error: "A master update is required." }, { status: 400 });
+    }
     const id = readMasterId(body?.id);
     if (!id) return Response.json({ error: "A valid master id is required." }, { status: 400 });
 
@@ -214,13 +229,21 @@ export async function PATCH(request) {
       if (!locationName || locationName.length > 150) {
         return Response.json({ error: "Location name is required and must not exceed 150 characters." }, { status: 400 });
       }
+      const locationCode = locationName.toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 55);
+      if (!locationCode) {
+        return Response.json({ error: "Location name must include at least one letter or number." }, { status: 400 });
+      }
       const res = await db.query(
         `UPDATE location_master
          SET location_name = $1,
+             location_code = $2,
              facility_name = CASE WHEN parent_location_id IS NULL THEN $1 ELSE facility_name END
-         WHERE id = $2
-         RETURNING id, parent_location_id, location_name, unique_location_code`,
-        [locationName, id]
+         WHERE id = $3
+         RETURNING id, parent_location_id, location_name, location_code`,
+        [locationName, locationCode, id]
       );
       if (!res.rows[0]) return Response.json({ error: "Location not found." }, { status: 404 });
       return Response.json({ success: true, item: res.rows[0] });

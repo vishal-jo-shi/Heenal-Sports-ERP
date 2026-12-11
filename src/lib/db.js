@@ -84,8 +84,12 @@ export function publicDatabaseError(error) {
 }
 
 export function databaseFailureResponse(error, fallback) {
-  console.error(fallback, error);
   const described = publicDatabaseError(error);
+  if (described?.retryable) {
+    console.warn(`${fallback} (${described.code}):`, error?.message || error);
+  } else {
+    console.error(fallback, error);
+  }
   if (described) {
     return Response.json(described, {
       status: described.retryable ? 503 : 500,
@@ -171,6 +175,7 @@ const schemaQuery = `
         shelf_bin VARCHAR(50),
         parent_location_id INTEGER REFERENCES location_master(id) ON DELETE RESTRICT,
         location_name VARCHAR(150),
+        location_code VARCHAR(60),
         unique_location_code VARCHAR(100) NOT NULL UNIQUE,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
@@ -178,6 +183,26 @@ const schemaQuery = `
         ADD COLUMN IF NOT EXISTS parent_location_id INTEGER;
     ALTER TABLE location_master
         ADD COLUMN IF NOT EXISTS location_name VARCHAR(150);
+    ALTER TABLE location_master
+        ADD COLUMN IF NOT EXISTS location_code VARCHAR(60);
+    WITH normalized_location_codes AS (
+      SELECT id,
+             UPPER(LEFT(REGEXP_REPLACE(BTRIM(location_name), '[^A-Za-z0-9]+', '-', 'g'), 52)) AS base_code,
+             ROW_NUMBER() OVER (
+               PARTITION BY COALESCE(parent_location_id, 0),
+                            LOWER(REGEXP_REPLACE(BTRIM(location_name), '[^A-Za-z0-9]+', '-', 'g'))
+               ORDER BY id
+             ) AS duplicate_number
+      FROM location_master
+      WHERE location_name IS NOT NULL AND location_code IS NULL
+    )
+    UPDATE location_master location
+    SET location_code = LEFT(codes.base_code, 52) ||
+      CASE WHEN codes.duplicate_number = 1 THEN '' ELSE '-' || location.id::text END
+    FROM normalized_location_codes codes
+    WHERE location.id = codes.id;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_location_master_parent_code
+        ON location_master(COALESCE(parent_location_id, 0), LOWER(location_code));
     ALTER TABLE location_master
         ALTER COLUMN zone_aisle DROP NOT NULL;
     ALTER TABLE location_master
@@ -194,6 +219,10 @@ const schemaQuery = `
         brand_id INTEGER REFERENCES brand_master(id) ON DELETE SET NULL,
         category_id INTEGER REFERENCES category_master(id) ON DELETE SET NULL,
         subcategory_id INTEGER REFERENCES subcategory_master(id) ON DELETE SET NULL,
+        description TEXT,
+        shared_specs JSONB NOT NULL DEFAULT '{}'::jsonb,
+        has_variable_prices BOOLEAN NOT NULL DEFAULT FALSE,
+        default_selling_price NUMERIC(10, 2),
         created_by_email VARCHAR(254),
         updated_by_email VARCHAR(254),
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -207,6 +236,14 @@ const schemaQuery = `
     ALTER TABLE products
         ADD COLUMN IF NOT EXISTS subcategory_id INTEGER REFERENCES subcategory_master(id) ON DELETE SET NULL;
     ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS description TEXT;
+    ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS shared_specs JSONB NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS has_variable_prices BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS default_selling_price NUMERIC(10, 2);
+    ALTER TABLE products
         ADD COLUMN IF NOT EXISTS created_by_email VARCHAR(254);
     ALTER TABLE products
         ADD COLUMN IF NOT EXISTS updated_by_email VARCHAR(254);
@@ -219,6 +256,7 @@ const schemaQuery = `
         sku VARCHAR(100) UNIQUE NOT NULL,
         qr_code VARCHAR(32),
         selling_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+        base_unit VARCHAR(50) NOT NULL DEFAULT 'units',
         specs JSONB DEFAULT '{}'::jsonb,
         created_by_email VARCHAR(254),
         updated_by_email VARCHAR(254),
@@ -230,6 +268,8 @@ const schemaQuery = `
     ALTER TABLE variations
         ADD COLUMN IF NOT EXISTS selling_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
     ALTER TABLE variations
+        ADD COLUMN IF NOT EXISTS base_unit VARCHAR(50) NOT NULL DEFAULT 'units';
+    ALTER TABLE variations
         ADD COLUMN IF NOT EXISTS created_by_email VARCHAR(254);
     ALTER TABLE variations
         ADD COLUMN IF NOT EXISTS updated_by_email VARCHAR(254);
@@ -237,6 +277,21 @@ const schemaQuery = `
         ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
     CREATE UNIQUE INDEX IF NOT EXISTS idx_variations_qr_code
         ON variations(qr_code);
+    CREATE TABLE IF NOT EXISTS variation_pack_options (
+        id SERIAL PRIMARY KEY,
+        variation_id INTEGER NOT NULL REFERENCES variations(id) ON DELETE CASCADE,
+        pack_name VARCHAR(80) NOT NULL,
+        units_per_pack INTEGER NOT NULL CHECK (units_per_pack > 1),
+        selling_price NUMERIC(10, 2) CHECK (selling_price IS NULL OR selling_price >= 0),
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_variation_pack_options_active_size
+        ON variation_pack_options(variation_id, units_per_pack)
+        WHERE is_active = TRUE;
+    CREATE INDEX IF NOT EXISTS idx_variation_pack_options_variation
+        ON variation_pack_options(variation_id, is_active);
 
     CREATE TABLE IF NOT EXISTS batches (
         id SERIAL PRIMARY KEY,
@@ -249,6 +304,7 @@ const schemaQuery = `
         cost_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
         mrp NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
         location_id INTEGER REFERENCES location_master(id) ON DELETE SET NULL,
+        origin_batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL,
         created_by_email VARCHAR(254),
         updated_by_email VARCHAR(254),
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -258,12 +314,56 @@ const schemaQuery = `
     ALTER TABLE batches
         ADD COLUMN IF NOT EXISTS location_id INTEGER REFERENCES location_master(id) ON DELETE SET NULL;
     ALTER TABLE batches
+        ADD COLUMN IF NOT EXISTS origin_batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
+    ALTER TABLE batches
         ADD COLUMN IF NOT EXISTS created_by_email VARCHAR(254);
     ALTER TABLE batches
         ADD COLUMN IF NOT EXISTS updated_by_email VARCHAR(254);
     ALTER TABLE batches
         ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
     CREATE INDEX IF NOT EXISTS idx_batches_location ON batches(location_id);
+    CREATE INDEX IF NOT EXISTS idx_batches_origin ON batches(origin_batch_id);
+    CREATE TABLE IF NOT EXISTS stock_transfers (
+        id SERIAL PRIMARY KEY,
+        from_location_id INTEGER NOT NULL REFERENCES location_master(id) ON DELETE RESTRICT,
+        to_location_id INTEGER NOT NULL REFERENCES location_master(id) ON DELETE RESTRICT,
+        created_by_email VARCHAR(254),
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CHECK (from_location_id <> to_location_id)
+    );
+    CREATE TABLE IF NOT EXISTS stock_transfer_lines (
+        id SERIAL PRIMARY KEY,
+        transfer_id INTEGER NOT NULL REFERENCES stock_transfers(id) ON DELETE RESTRICT,
+        variation_id INTEGER NOT NULL REFERENCES variations(id) ON DELETE RESTRICT,
+        source_batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE RESTRICT,
+        destination_batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE RESTRICT,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_transfer_lines_transfer
+        ON stock_transfer_lines(transfer_id, id);
+    CREATE TABLE IF NOT EXISTS inventory_record_deletion_audit (
+        id SERIAL PRIMARY KEY,
+        record_type VARCHAR(20) NOT NULL CHECK (record_type IN ('variation', 'batch')),
+        record_id INTEGER NOT NULL,
+        product_id INTEGER,
+        product_name_snapshot VARCHAR(255) NOT NULL,
+        variation_id INTEGER,
+        sku_snapshot VARCHAR(100),
+        qr_code_snapshot VARCHAR(32),
+        batch_id INTEGER,
+        batch_number_snapshot VARCHAR(100),
+        on_hand_qty INTEGER,
+        location_id INTEGER,
+        location_code_snapshot VARCHAR(60),
+        deleted_by_email VARCHAR(254),
+        deleted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_inventory_record_deletion_audit_date
+        ON inventory_record_deletion_audit(deleted_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_deletion_reserved_qr
+        ON inventory_record_deletion_audit(qr_code_snapshot)
+        WHERE record_type = 'variation' AND qr_code_snapshot IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_location_master_parent ON location_master(parent_location_id);
     CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand_id);
     CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
@@ -276,6 +376,10 @@ const schemaQuery = `
         status VARCHAR(50) NOT NULL DEFAULT 'In Stock',
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
+    ALTER TABLE serialized_barcodes
+        ADD COLUMN IF NOT EXISTS batch_id INTEGER REFERENCES batches(id) ON DELETE RESTRICT;
+    ALTER TABLE serialized_barcodes
+        ADD COLUMN IF NOT EXISTS variation_id INTEGER REFERENCES variations(id) ON DELETE RESTRICT;
 
     CREATE TABLE IF NOT EXISTS transactions (
         id SERIAL PRIMARY KEY,
@@ -311,9 +415,12 @@ const schemaQuery = `
         invoice_number VARCHAR(50) UNIQUE,
         total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
         status VARCHAR(20) NOT NULL DEFAULT 'COMPLETED',
+        location_id INTEGER REFERENCES location_master(id) ON DELETE SET NULL,
         created_by_email VARCHAR(254),
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
+    ALTER TABLE sales_invoices
+        ADD COLUMN IF NOT EXISTS location_id INTEGER REFERENCES location_master(id) ON DELETE SET NULL;
     ALTER TABLE sales_invoices
         ADD COLUMN IF NOT EXISTS created_by_email VARCHAR(254);
     CREATE INDEX IF NOT EXISTS idx_sales_invoices_creator
@@ -333,7 +440,14 @@ const schemaQuery = `
         specs_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
         batch_number_snapshot VARCHAR(100) NOT NULL,
         quantity INTEGER NOT NULL DEFAULT 1,
+        sold_quantity INTEGER,
+        units_per_sold_unit INTEGER,
+        sold_unit_label VARCHAR(80),
+        base_unit_snapshot VARCHAR(50),
+        package_option_id INTEGER REFERENCES variation_pack_options(id) ON DELETE SET NULL,
         selling_price NUMERIC(10, 2) NOT NULL,
+        base_unit_selling_price_snapshot NUMERIC(10, 2),
+        line_total NUMERIC(12, 2),
         cost_price_snapshot NUMERIC(10, 2) NOT NULL,
         mrp_snapshot NUMERIC(10, 2) NOT NULL,
         returned_quantity INTEGER NOT NULL DEFAULT 0,
@@ -344,6 +458,70 @@ const schemaQuery = `
 
     ALTER TABLE sales_invoice_lines
         ADD COLUMN IF NOT EXISTS returned_quantity INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS sold_quantity INTEGER;
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS units_per_sold_unit INTEGER;
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS sold_unit_label VARCHAR(80);
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS base_unit_snapshot VARCHAR(50);
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS package_option_id INTEGER REFERENCES variation_pack_options(id) ON DELETE SET NULL;
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS line_total NUMERIC(12, 2);
+    ALTER TABLE sales_invoice_lines
+        ADD COLUMN IF NOT EXISTS base_unit_selling_price_snapshot NUMERIC(10, 2);
+    UPDATE sales_invoice_lines
+    SET sold_quantity = quantity
+    WHERE sold_quantity IS NULL;
+    UPDATE sales_invoice_lines
+    SET units_per_sold_unit = 1
+    WHERE units_per_sold_unit IS NULL;
+    UPDATE sales_invoice_lines line
+    SET sold_unit_label = COALESCE(variation.base_unit, 'units')
+    FROM variations variation
+    WHERE line.variation_id = variation.id AND line.sold_unit_label IS NULL;
+    UPDATE sales_invoice_lines
+    SET sold_unit_label = 'units'
+    WHERE sold_unit_label IS NULL;
+    UPDATE sales_invoice_lines line
+    SET base_unit_snapshot = COALESCE(variation.base_unit, 'units')
+    FROM variations variation
+    WHERE line.variation_id = variation.id AND line.base_unit_snapshot IS NULL;
+    UPDATE sales_invoice_lines
+    SET base_unit_snapshot = 'units'
+    WHERE base_unit_snapshot IS NULL;
+    UPDATE sales_invoice_lines
+    SET line_total = ROUND(quantity * selling_price, 2)
+    WHERE line_total IS NULL;
+    UPDATE sales_invoice_lines
+    SET base_unit_selling_price_snapshot = selling_price
+    WHERE base_unit_selling_price_snapshot IS NULL;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN sold_quantity SET DEFAULT 1;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN sold_quantity SET NOT NULL;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN units_per_sold_unit SET DEFAULT 1;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN units_per_sold_unit SET NOT NULL;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN sold_unit_label SET DEFAULT 'units';
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN sold_unit_label SET NOT NULL;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN base_unit_snapshot SET DEFAULT 'units';
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN base_unit_snapshot SET NOT NULL;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN line_total SET DEFAULT 0;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN line_total SET NOT NULL;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN base_unit_selling_price_snapshot SET DEFAULT 0;
+    ALTER TABLE sales_invoice_lines
+        ALTER COLUMN base_unit_selling_price_snapshot SET NOT NULL;
     ALTER TABLE sales_invoice_lines
         DROP CONSTRAINT IF EXISTS sales_invoice_lines_quantity_check;
     DO $$
@@ -356,6 +534,22 @@ const schemaQuery = `
         ALTER TABLE sales_invoice_lines
           ADD CONSTRAINT sales_invoice_lines_quantity_positive_check
           CHECK (quantity > 0 AND returned_quantity >= 0 AND returned_quantity <= quantity);
+      END IF;
+    END;
+    $$;
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'sales_invoice_lines_sale_unit_check'
+          AND conrelid = 'sales_invoice_lines'::regclass
+      ) THEN
+        ALTER TABLE sales_invoice_lines
+          ADD CONSTRAINT sales_invoice_lines_sale_unit_check
+          CHECK (
+            sold_quantity > 0 AND units_per_sold_unit > 0
+            AND quantity = sold_quantity * units_per_sold_unit
+          );
       END IF;
     END;
     $$;
@@ -386,6 +580,18 @@ const schemaQuery = `
         ON sales_invoice_lines(barcode, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_transactions_invoice_line
         ON transactions(invoice_line_id);
+    CREATE TABLE IF NOT EXISTS sales_invoice_line_allocations (
+        id SERIAL PRIMARY KEY,
+        invoice_line_id INTEGER NOT NULL REFERENCES sales_invoice_lines(id) ON DELETE RESTRICT,
+        batch_id INTEGER NOT NULL REFERENCES batches(id) ON DELETE RESTRICT,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        returned_quantity INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CHECK (returned_quantity >= 0 AND returned_quantity <= quantity),
+        UNIQUE (invoice_line_id, batch_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sales_invoice_line_allocations_batch
+        ON sales_invoice_line_allocations(batch_id);
   `;
 
 export async function verifyAndCreateTables() {
@@ -443,6 +649,31 @@ export async function verifyAndCreateTables() {
             SELECT 1 FROM batches b
             WHERE b.variation_id = v.id AND b.mrp > 0
           )
+      `);
+    }
+    const initializeProductPriceModes = await client.query(`
+      INSERT INTO app_schema_migrations (migration_key)
+      VALUES ('initialize-product-price-modes-v1')
+      ON CONFLICT (migration_key) DO NOTHING
+      RETURNING migration_key
+    `);
+    if (initializeProductPriceModes.rowCount > 0) {
+      await client.query(`
+          WITH variation_prices AS (
+            SELECT product_id,
+                   COUNT(DISTINCT selling_price) AS distinct_price_count,
+                   MIN(selling_price) AS shared_price
+            FROM variations
+            GROUP BY product_id
+          )
+          UPDATE products product
+          SET has_variable_prices = prices.distinct_price_count > 1,
+              default_selling_price = CASE
+                WHEN prices.distinct_price_count = 1 THEN prices.shared_price
+                ELSE NULL
+              END
+          FROM variation_prices prices
+          WHERE product.id = prices.product_id
       `);
     }
     await client.query("ALTER TABLE batches DROP COLUMN IF EXISTS selling_price");
@@ -580,7 +811,7 @@ export async function verifyAndCreateTables() {
     await client.query(`
         INSERT INTO location_master (facility_name, location_name, unique_location_code)
         SELECT defaults.location_name, defaults.location_name,
-               'FAC-' || MD5(LOWER(defaults.location_name))
+               'LOC-ROOT-' || MD5(LOWER(defaults.location_name))
         FROM (VALUES
           ('Central Warehouse Node'),
           ('Front Retail Showroom Counter')
@@ -591,6 +822,24 @@ export async function verifyAndCreateTables() {
             AND LOWER(existing.location_name) = LOWER(defaults.location_name)
         )
         ON CONFLICT (unique_location_code) DO NOTHING
+    `);
+    await client.query(`
+      WITH normalized_location_codes AS (
+        SELECT id,
+               UPPER(LEFT(REGEXP_REPLACE(BTRIM(location_name), '[^A-Za-z0-9]+', '-', 'g'), 52)) AS base_code,
+               ROW_NUMBER() OVER (
+                 PARTITION BY COALESCE(parent_location_id, 0),
+                              LOWER(REGEXP_REPLACE(BTRIM(location_name), '[^A-Za-z0-9]+', '-', 'g'))
+                 ORDER BY id
+               ) AS duplicate_number
+        FROM location_master
+        WHERE location_name IS NOT NULL AND location_code IS NULL
+      )
+      UPDATE location_master location
+      SET location_code = LEFT(codes.base_code, 52) ||
+        CASE WHEN codes.duplicate_number = 1 THEN '' ELSE '-' || location.id::text END
+      FROM normalized_location_codes codes
+      WHERE location.id = codes.id
     `);
     await client.query(`
       DO $$
@@ -626,7 +875,11 @@ export async function verifyAndCreateTables() {
         console.error("Schema migration rollback failure:", rollbackError);
       }
     }
-    console.error("❌ Schema Verification Error:", err);
+    if (isTransientDatabaseError(err)) {
+      console.warn("Transient database error during schema verification:", err?.message || err);
+    } else {
+      console.error("❌ Schema Verification Error:", err);
+    }
     throw err;
   } finally {
     client.release();

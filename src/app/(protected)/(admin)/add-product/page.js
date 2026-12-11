@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import Button from "@/components/Button";
 import { errorFromResponse, messageForClientFailure } from "@/lib/client-error";
 
@@ -9,7 +10,7 @@ export default function AddProductPage() {
   const [variationsList, setVariationsList] = useState([]);
   const [masters, setMasters] = useState({ brands: [], locations: [], categories: [], subcategories: [] });
   const [loading, setLoading] = useState(true);
-  const [isNewItem, setIsNewItem] = useState(false);
+  const [isNewItem] = useState(false);
   const [specRows, setSpecRows] = useState([{ key: '', value: '' }]);
 
   const [formFields, setFormFields] = useState({
@@ -20,6 +21,7 @@ export default function AddProductPage() {
     subcategory_id: '',
     sku: '',
     qr_code: '',
+    pack_option_id: '',
     size: '',
     color: '',
     batch_number: '',
@@ -98,7 +100,10 @@ export default function AddProductPage() {
         return setError(data.error || `Request failed with status ${res.status}.`);
       }
 
-      setSuccess(isNewItem ? 'Registered brand new product line successfully!' : 'Added shipment lot to existing profile!');
+      const packMultiplier = Number(selectedVariation?.pack_options?.find(option =>
+        String(option.id) === formFields.pack_option_id
+      )?.units_per_pack || 1);
+      setSuccess(`Shipment recorded: ${Number(formFields.quantity) * packMultiplier} ${selectedVariation?.base_unit || 'base units'} added to stock.`);
       setTimeout(() => router.push('/'), 1500);
     } catch (submitError) {
       console.error("Failed to register product shipment:", submitError);
@@ -113,11 +118,13 @@ export default function AddProductPage() {
   return (
     <div className="mx-auto mt-0 w-full max-w-xl rounded-xl border bg-white p-4 text-gray-900 shadow-2xs sm:mt-4 sm:p-8">
       <h1 className="text-xl sm:text-2xl font-black text-blue-600 mb-1">Process Inward Stock Batch</h1>
-      <p className="text-xs text-gray-500 mb-6">Record incoming stock and manage its variation-level QR identity</p>
+      <p className="text-xs text-gray-500 mb-4">Receive stock for an existing variation. Create the product and its variations separately in the catalog.</p>
       
-      <div className="grid grid-cols-2 p-1 bg-gray-100 rounded-xl mb-6 border">
-        <button type="button" onClick={() => { setIsNewItem(false); setError(''); }} className={`py-2 text-xs font-bold rounded-lg transition ${!isNewItem ? 'bg-white text-blue-600 shadow-2xs' : 'text-gray-500'}`}>📦 Restock SKU</button>
-        <button type="button" onClick={() => { setIsNewItem(true); setError(''); }} className={`py-2 text-xs font-bold rounded-lg transition ${isNewItem ? 'bg-white text-blue-600 shadow-2xs' : 'text-gray-500'}`}>✨ New Product</button>
+      <div className="mb-6 flex flex-col gap-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-blue-900">Need a new item? Set up its product and variation before receiving stock.</p>
+        <Link href="/products" className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700">
+          Open product catalog
+        </Link>
       </div>
 
       {error && <div className="mb-4 p-3 bg-red-50 text-red-700 text-xs font-semibold rounded border border-red-200">{error}</div>}
@@ -127,18 +134,18 @@ export default function AddProductPage() {
               {!isNewItem ? (
           <div>
             <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Select Active SKU profile</label>
-            <select required value={formFields.variant_id} onChange={e => setFormFields({...formFields, variant_id: e.target.value})} className="w-full p-2.5 border rounded-xl text-sm bg-gray-50 text-gray-900 font-bold outline-none focus:ring-1 focus:ring-blue-500">
+            <select required value={formFields.variant_id} onChange={e => setFormFields({...formFields, variant_id: e.target.value, pack_option_id: ''})} className="w-full p-2.5 border rounded-xl text-sm bg-gray-50 text-gray-900 font-bold outline-none focus:ring-1 focus:ring-blue-500">
               <option value="">{loading ? "Loading Catalog Layers..." : "-- Choose Product Variant SKU --"}</option>
               {variationsList.map(item => (
                 <option key={item.variant_id} value={item.variant_id}>
-                  {item.sku} — {item.product_name} [{item.brand_name || 'Generic'}] · Selling ₹{Number(item.selling_price).toFixed(2)}
+                  {item.sku} — {item.product_name} [{item.brand_name || 'Generic'}] · ₹{Number(item.selling_price).toFixed(2)} / {item.base_unit || 'units'}
                   {item.category_name ? ` · ${item.category_name}${item.subcategory_name ? ` / ${item.subcategory_name}` : ''}` : ''}
                 </option>
               ))}
             </select>
             {selectedVariation && (
               <p className="mt-1 text-[10px] text-gray-500">
-                Shared selling price: ₹{Number(selectedVariation.selling_price).toFixed(2)}. Restocking does not change this variation-wide price.
+                Selling price: ₹{Number(selectedVariation.selling_price).toFixed(2)} per {selectedVariation.base_unit || 'unit'}. Restocking does not change the product or variation price.
               </p>
             )}
           </div>
@@ -267,22 +274,41 @@ export default function AddProductPage() {
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Vol (Units)</label>
+            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Quantity received</label>
             <input type="number" min="1" required value={formFields.quantity} onChange={e => setFormFields({...formFields, quantity: e.target.value})} className="w-full p-2.5 border rounded-xl text-sm bg-gray-50 text-gray-900 font-mono outline-none"/>
           </div>
           <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Wholesale Cost (₹)</label>
+            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Receiving unit</label>
+            <select
+              value={formFields.pack_option_id}
+              onChange={e => setFormFields({ ...formFields, pack_option_id: e.target.value })}
+              disabled={!selectedVariation}
+              className="w-full rounded-xl border bg-gray-50 p-2.5 text-sm text-gray-900 disabled:bg-gray-100"
+            >
+              <option value="">{selectedVariation?.base_unit || 'Base unit'}</option>
+              {(selectedVariation?.pack_options || []).map(option => (
+                <option key={option.id} value={option.id}>{option.pack_name} · {option.units_per_pack} {selectedVariation.base_unit || 'units'}</option>
+              ))}
+            </select>
+            {selectedVariation && formFields.quantity && (
+              <p className="mt-1 text-[10px] text-blue-700">
+                Adds {Number(formFields.quantity) * Number(selectedVariation.pack_options?.find(option => String(option.id) === formFields.pack_option_id)?.units_per_pack || 1)} {selectedVariation.base_unit || 'units'} to stock.
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Wholesale cost per {selectedVariation?.base_unit || 'base unit'} (₹)</label>
             <input type="number" step="0.01" required value={formFields.cost_price} onChange={e => setFormFields({...formFields, cost_price: e.target.value})} className="w-full p-2.5 border rounded-xl text-sm bg-gray-50 text-gray-900 font-mono outline-none"/>
           </div>
           {isNewItem && (
             <div>
-              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Variation Selling Price (₹)</label>
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Variation Selling Price per base unit (₹)</label>
               <input type="number" min="0" step="0.01" required value={formFields.selling_price} onChange={e => setFormFields({...formFields, selling_price: e.target.value})} className="w-full p-2.5 border rounded-xl text-sm bg-gray-50 text-gray-900 font-mono outline-none"/>
               <p className="mt-1 text-[10px] text-gray-400">Defaults to MRP; this price is shared by every batch of the variation.</p>
             </div>
           )}
           <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Retail MRP (₹)</label>
+            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Retail MRP per {selectedVariation?.base_unit || 'base unit'} (₹)</label>
             <input
               type="number"
               step="0.01"
@@ -311,7 +337,7 @@ export default function AddProductPage() {
             <option value="">-- Choose Existing Location --</option>
             {masters.locations.filter(location => location.parent_location_id !== null).map(location => (
               <option key={location.id} value={location.id}>
-                {location.display_name} · {location.unique_location_code}
+                {location.display_name} · {location.location_code}
               </option>
             ))}
           </select>
@@ -319,7 +345,7 @@ export default function AddProductPage() {
         </div>
 
         <div className="pt-2">
-          <Button type="submit" variant="primary">Process Shipment & Print QR labels</Button>
+          <Button type="submit" variant="primary">Record received stock</Button>
         </div>
       </form>
     </div>

@@ -39,7 +39,7 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
-    const invoice = await createSalesInvoice(body?.items, authorization.email);
+    const invoice = await createSalesInvoice(body?.items, authorization.email, body?.location_id);
     return Response.json({ success: true, invoice }, { status: 201 });
   } catch (error) {
     if (publicDatabaseError(error)) return databaseFailureResponse(error, "The sales bill could not be completed.");
