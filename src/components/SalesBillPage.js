@@ -1,11 +1,16 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { errorFromResponse } from '@/lib/client-error';
+import { usePrinter } from '@/lib/printer/PrinterContext';
+import { buildEscPosReceipt } from '@/lib/printer/escpos-receipt';
 
 export default function SalesBillPage({ id }) {
+  const { printer, setMenuOpen, setMode, printPayload } = usePrinter();
   const [invoice, setInvoice] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [printing, setPrinting] = useState(false);
+  const [printMessage, setPrintMessage] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -24,6 +29,48 @@ export default function SalesBillPage({ id }) {
     loadInvoice();
     return () => { cancelled = true; };
   }, [id]);
+
+  const handlePrintBill = async () => {
+    setPrintMessage('');
+    if (!printer) {
+      setPrintMessage('Connect a Bluetooth printer from the top bar first.');
+      setMenuOpen(true);
+      return;
+    }
+
+    setPrinting(true);
+    try {
+      const modeChanged = await setMode('RECEIPT');
+      if (!modeChanged) {
+        setPrintMessage('Could not switch the printer to receipt mode. Check the printer status in the top bar.');
+        return;
+      }
+
+      const receipt = {
+        invoiceNo: invoice.invoice_number,
+        date: new Date(invoice.created_at).toLocaleString('en-IN'),
+        items: invoice.lines.map(line => {
+          const qty = Number(line.sold_quantity ?? line.quantity);
+          const price = Number(line.selling_price);
+          return {
+            name: `${line.product_name} ${line.sold_unit_label || line.base_unit || ''}`.trim(),
+            qty,
+            price,
+            lineTotal: Number(line.line_total ?? qty * price),
+          };
+        }),
+        grandTotal: Number(invoice.total_amount),
+      };
+      const sent = await printPayload(buildEscPosReceipt(receipt));
+      setPrintMessage(sent
+        ? 'Sales bill sent to the Bluetooth printer.'
+        : 'The printer did not accept the sales bill. Check its connection and status in the top bar.');
+    } catch (printError) {
+      setPrintMessage(printError?.message || 'Could not print the sales bill.');
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   if (loading) return <p className="p-8 text-center text-sm text-gray-500">Loading sales bill…</p>;
   if (error) return <p role="alert" className="p-8 text-center text-sm text-red-600">{error}</p>;
@@ -88,10 +135,20 @@ export default function SalesBillPage({ id }) {
         </table>
       </div>
       <div className="mt-8 flex justify-end print:hidden">
-        <button type="button" onClick={() => window.print()} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white">
-          Print sales bill
+        <button
+          type="button"
+          onClick={handlePrintBill}
+          disabled={printing}
+          className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {printing ? 'Sending to printer…' : 'Print sales bill via Bluetooth'}
         </button>
       </div>
+      {printMessage && (
+        <p role={printMessage.includes('sent') ? 'status' : 'alert'} className="mt-3 text-right text-sm text-gray-600">
+          {printMessage}
+        </p>
+      )}
     </main>
   );
 }

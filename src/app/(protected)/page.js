@@ -8,6 +8,7 @@ import Skeleton, { TableBodySkeleton } from '@/components/Skeleton';
 import { usePrinter } from '@/lib/printer/PrinterContext';
 import { buildLabelTspl } from '@/lib/printer/tspl-label';
 import LabelDesigner from '@/components/printer/LabelDesigner';
+import LabelPreview from '@/components/printer/LabelPreview';
 import { errorFromResponse, messageForClientFailure } from '@/lib/client-error';
 
 const emptyFilters = {
@@ -61,6 +62,8 @@ export default function Dashboard() {
     brand_name: false,
     sku: true,
     specifications: true,
+    category: false,
+    subcategory: false,
     custom_text: false,
     location: false,
     starting_price: false,
@@ -68,7 +71,7 @@ export default function Dashboard() {
     qr_code: true
   });
   const [labelSpecKeys, setLabelSpecKeys] = useState({});
-  const [customLabelText, setCustomLabelText] = useState('');
+  const [customLabelTexts, setCustomLabelTexts] = useState(['']);
   const [selectedLabelLocationId, setSelectedLabelLocationId] = useState('');
   const [labelStyles, setLabelStyles] = useState({});
   const [selectedQrRow, setSelectedQrRow] = useState(null);
@@ -309,7 +312,7 @@ export default function Dashboard() {
         ? String(matchingLocations[0].id)
         : '';
     setSelectedLabelLocationId(initialLocationId);
-    setCustomLabelText('');
+    setCustomLabelTexts(['']);
     setLabelOptions(current => ({ ...current, location: Boolean(initialLocationId) }));
     const specificationKeys = Object.keys(specs);
     setLabelSpecKeys(Object.fromEntries(specificationKeys.map(key => [key, true])));
@@ -336,22 +339,26 @@ export default function Dashboard() {
         specs,
         enabledSpecKeys,
         specsText,
-        customText: customLabelText,
+        categoryName: qrItem?.category_name || '',
+        subcategoryName: qrItem?.subcategory_name || '',
+        customTexts: customLabelTexts,
         location: locationCode,
         price: selectedQrRow.selling_price ?? '',
         qty: selectedQrRow.available_qty ?? '',
         qrData: selectedQrRow.qr_code || '',
       };
       const tspl = buildLabelTspl(designItem, enabledFields, labelPositions, copies, labelStyles);
-      await setMode('LABEL');
-      await printPayload(tspl);
+      const modeChanged = await setMode('LABEL');
+      if (modeChanged) await printPayload(tspl);
       return;
     }
     // Fallback: browser print of the visual sticker.
     const nextPrintRows = Array.from({ length: copies }, () => ({
       ...selectedQrRow,
-      custom_text: customLabelText,
+      custom_texts: customLabelTexts,
       location_code: locationCode,
+      category_name: qrItem?.category_name || '',
+      subcategory_name: qrItem?.subcategory_name || '',
     }));
     setPrintRows(nextPrintRows);
     setTimeout(() => window.print(), 50);
@@ -961,7 +968,9 @@ export default function Dashboard() {
                           price: selectedQrRow.selling_price ?? '',
                           qty: selectedQrRow.available_qty ?? '',
                           qrData: selectedQrRow.qr_code || '',
-                          customText: customLabelText,
+                          categoryName: qrItem?.category_name || '',
+                          subcategoryName: qrItem?.subcategory_name || '',
+                          customTexts: customLabelTexts,
                           location: filterOptions.locations.find(location =>
                             String(location.id) === selectedLabelLocationId
                           )?.location_code || '',
@@ -977,23 +986,54 @@ export default function Dashboard() {
                     </div>
                   )}
                   <div className="mt-3 grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2">
-                    <label className="block text-xs font-semibold text-gray-700">
-                      Custom label text
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={customLabelText}
-                        onChange={event => {
-                          const value = event.target.value;
-                          setCustomLabelText(value);
-                          if (value) {
+                    <div className="block text-xs font-semibold text-gray-700">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Custom label text</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomLabelTexts(current => [...current, '']);
                             setLabelOptions(current => ({ ...current, custom_text: true }));
-                          }
-                        }}
-                        placeholder="Type optional custom text"
-                        className="mt-1 w-full rounded-lg border bg-white px-2.5 py-2 text-sm font-normal text-gray-900"
-                      />
-                    </label>
+                          }}
+                          className="rounded border bg-white px-2 py-1 text-[11px] font-bold text-blue-700"
+                        >
+                          Add text
+                        </button>
+                      </div>
+                      <div className="mt-1 space-y-2">
+                        {customLabelTexts.map((text, index) => (
+                          <div key={index} className="flex gap-2">
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={text}
+                              onChange={event => {
+                                const value = event.target.value;
+                                setCustomLabelTexts(current => current.map((entry, entryIndex) =>
+                                  entryIndex === index ? value : entry
+                                ));
+                                if (value) {
+                                  setLabelOptions(current => ({ ...current, custom_text: true }));
+                                }
+                              }}
+                              placeholder={`Custom text ${index + 1}`}
+                              className="min-w-0 flex-1 rounded-lg border bg-white px-2.5 py-2 text-sm font-normal text-gray-900"
+                            />
+                            {customLabelTexts.length > 1 && (
+                              <button
+                                type="button"
+                                disabled={index !== customLabelTexts.length - 1}
+                                onClick={() => setCustomLabelTexts(current => current.slice(0, -1))}
+                                aria-label={`Remove custom text ${index + 1}`}
+                                className="rounded border px-2 text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                     <label className="block text-xs font-semibold text-gray-700">
                       Product location
                       <select
@@ -1022,6 +1062,8 @@ export default function Dashboard() {
                       ['brand_name', 'Brand'],
                       ['sku', 'SKU'],
                       ['specifications', 'Specifications'],
+                      ['category', 'Category'],
+                      ['subcategory', 'Subcategory'],
                       ['custom_text', 'Custom text'],
                       ['location', 'Location'],
                       ['starting_price', 'Selling price'],
@@ -1065,29 +1107,31 @@ export default function Dashboard() {
                       return <p className="text-sm text-gray-500">No variation selected.</p>;
                     }
                     return previewRows.map((row, index) => {
-                      const specs = typeof row.specs === 'string' ? JSON.parse(row.specs) : (row.specs || {});
-                      return (
-                        <div key={`${row.qr_code}-${index}`} className="qr-sticker qr-label flex items-center justify-between rounded-lg border print:break-inside-avoid">
-                          <div className="qr-sticker-copy min-w-0 flex-1">
-                            {labelOptions.product_name && <div className="qr-sticker-title font-bold text-gray-900">{qrItem.product_name}</div>}
-                            {labelOptions.brand_name && <div>{qrItem.brand_name || 'Generic'}</div>}
-                            {labelOptions.sku && <div className="font-mono">SKU {row.sku}</div>}
-                            {labelOptions.specifications && Object.entries(specs)
-                              .filter(([key]) => labelSpecKeys[key] !== false)
-                              .map(([key, value]) => <div key={key}>{key}: {String(value)}</div>)}
-                            {labelOptions.custom_text && row.custom_text && <div>{row.custom_text}</div>}
-                            {labelOptions.location && row.location_code && <div>Location: {row.location_code}</div>}
-                            {labelOptions.starting_price && row.starting_price !== null && (
-                              <div className="font-semibold">From ₹{Number(row.starting_price).toFixed(2)} / {row.base_unit || 'unit'}</div>
-                            )}
-                            {labelOptions.available_qty && (
-                              <div>Available: {row.available_qty} {row.base_unit || 'units'}</div>
-                            )}
-                            <div className="qr-sticker-number font-mono">{row.qr_code}</div>
-                          </div>
-                          <QrCodeImage value={row.qr_code} size={80} className="qr-sticker-code" />
-                        </div>
-                      );
+                    const specs = typeof row.specs === 'string' ? JSON.parse(row.specs) : (row.specs || {});
+                    return (
+                      <div key={`${row.qr_code}-${index}`} className="qr-label qr-tspl-print">
+                        <LabelPreview
+                          item={{
+                            productName: qrItem.product_name || '',
+                            brandName: qrItem.brand_name || '',
+                            sku: row.sku || '',
+                            specs,
+                            enabledSpecKeys: Object.keys(specs).filter(key => labelSpecKeys[key] !== false),
+                            categoryName: row.category_name || qrItem.category_name || '',
+                            subcategoryName: row.subcategory_name || qrItem.subcategory_name || '',
+                            customTexts: row.custom_texts || [],
+                            location: row.location_code || '',
+                            price: row.starting_price ?? row.selling_price ?? '',
+                            qty: row.available_qty ?? '',
+                            qrData: row.qr_code || '',
+                          }}
+                          enabledFields={Object.keys(labelOptions).filter(key => labelOptions[key])}
+                          positions={labelPositions}
+                          styles={labelStyles}
+                          physicalSize
+                        />
+                      </div>
+                    );
                     });
                   })()}
                 </div>

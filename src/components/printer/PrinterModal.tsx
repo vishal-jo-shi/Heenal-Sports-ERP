@@ -9,7 +9,11 @@ import ReceiptPreview from './ReceiptPreview';
 import { usePrinter } from '@/lib/printer/PrinterContext';
 
 const MODAL_LABEL_FIELDS = LABEL_FIELD_ORDER.filter(
-  (field) => field !== 'custom_text' && field !== 'location'
+  (field) =>
+    field !== 'custom_text' &&
+    field !== 'location' &&
+    field !== 'category' &&
+    field !== 'subcategory'
 );
 
 interface PrinterModalProps {

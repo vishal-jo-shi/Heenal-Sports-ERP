@@ -22,8 +22,8 @@ interface PrinterContextValue {
   setMenuOpen: (open: boolean) => void;
   connect: () => Promise<void>;
   disconnect: () => void;
-  setMode: (mode: PrinterMode) => Promise<void>;
-  printPayload: (payload: string) => Promise<void>;
+  setMode: (mode: PrinterMode) => Promise<boolean>;
+  printPayload: (payload: string) => Promise<boolean>;
   clearMessage: () => void;
 }
 
@@ -153,28 +153,33 @@ export function PrinterProvider({ children }: { children: ReactNode }) {
       try {
         await sendToConnectedPrinter(printer, getModeSwitchPayload(next));
         setLastMessage(next === 'LABEL' ? 'Printer switched to label mode.' : 'Printer switched to receipt mode.');
+        return true;
       } catch (err: any) {
         setLastMessage(err?.message || 'Could not switch the printer mode.');
+        return false;
       }
     } else {
       setLastMessage(next === 'LABEL'
         ? 'Label mode selected. Connect a printer to apply it.'
         : 'Receipt mode selected. Connect a printer to apply it.');
+      return false;
     }
   }, [printer]);
 
   const printPayload = useCallback(async (payload: string) => {
     if (!printer) {
       setLastMessage('No printer connected. Use the printer icon in the top bar to connect.');
-      return;
+      return false;
     }
     setPrinting(true);
     setLastMessage('');
     try {
       await sendToConnectedPrinter(printer, payload);
       setLastMessage('Sent to printer.');
+      return true;
     } catch (err: any) {
       setLastMessage(err?.message || 'Print failed.');
+      return false;
     } finally {
       setPrinting(false);
     }

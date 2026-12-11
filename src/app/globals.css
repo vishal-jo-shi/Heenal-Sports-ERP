@@ -132,6 +132,26 @@ textarea:focus-visible {
     page-break-after: auto;
   }
 
+    .qr-print-sticker-list {
+      display: block !important;
+      margin: 0 !important;
+    }
+
+    .qr-tspl-print {
+      box-sizing: border-box;
+      width: 50mm;
+      height: 25mm;
+      overflow: hidden;
+      page: qr-sticker;
+      break-after: page;
+      page-break-after: always;
+    }
+
+    .qr-tspl-print:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
+
   body:has(.sales-bill-document) aside,
   body:has(.sales-bill-document) header {
     display: none !important;

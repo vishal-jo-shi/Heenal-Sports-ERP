@@ -217,11 +217,14 @@ between:
 Administrators can use **Update product** to edit catalog/variation details or
 the selected batch, and **Details & QR labels** to preview and print
 variation QR stickers. The sticker controls let the administrator choose
-which item details to include, enter optional custom text, and select a
-sub-location code to print on the label. Custom text and location can be
-styled and positioned like other label fields. The editable label canvas
-scales to fit narrow mobile screens; the duplicate print-only sticker view is
-hidden while editing and remains available to the browser's print dialog.
+which item details to include, add multiple custom text lines, and select
+category, subcategory, and a sub-location code. The location prints as the
+code alone, without a "Location:" prefix. Each text line and detail can be
+styled and positioned on the 50×25mm canvas; those coordinates are shared by
+the Bluetooth TSPL output and browser-print fallback. The canvas scales to fit
+narrow mobile screens. To correct a consistent printer alignment offset, turn
+on **Move all fields** and drag any visible field; all visible fields move
+together while keeping their spacing and staying within the label.
 
 Managers see in-stock items in the variation-wise view, without cost, MRP,
 supplier, or batch purchasing details. Their dashboard is read-only. Managers

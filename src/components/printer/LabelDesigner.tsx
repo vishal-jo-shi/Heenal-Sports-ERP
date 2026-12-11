@@ -12,6 +12,13 @@ import {
   LABEL_DOTS,
   LABEL_FIELD_ORDER,
 } from '@/lib/printer/types';
+import {
+  DEFAULT_LABEL_POSITIONS,
+  customTextDefaultPosition,
+  getLabelQrSize,
+  resolveLabelFieldStyle,
+  specDefaultPosition,
+} from '@/lib/printer/label-layout';
 
 const STORAGE_KEY_POS = 'periperi_label_positions_v2';
 const STORAGE_KEY_STYLES = 'periperi_label_styles_v2';
@@ -33,6 +40,8 @@ const FIELD_LABEL: Record<string, string> = {
   brand_name: 'Brand',
   sku: 'SKU',
   specifications: 'Specifications',
+  category: 'Category',
+  subcategory: 'Subcategory',
   custom_text: 'Custom text',
   location: 'Location',
   starting_price: 'Price',
@@ -40,52 +49,12 @@ const FIELD_LABEL: Record<string, string> = {
   qr_code: 'QR code',
 };
 
-export const DEFAULT_POS: Record<string, { x: number; y: number }> = {
-  product_name: { x: 16, y: 12 },
-  brand_name: { x: 16, y: 36 },
-  sku: { x: 16, y: 56 },
-  specifications: { x: 16, y: 76 },
-  custom_text: { x: 16, y: 112 },
-  location: { x: 16, y: 132 },
-  starting_price: { x: 16, y: 152 },
-  available_qty: { x: 200, y: 152 },
-  qr_code: { x: 280, y: 42 },
-};
-
-export const DEFAULT_FIELD_STYLE: Record<string, LabelFieldStyle> = {
-  product_name: { fontSize: 13, fontFamily: 'sans', bold: true, italic: false, underline: false, padding: 2 },
-  brand_name: { fontSize: 11, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
-  sku: { fontSize: 11, fontFamily: 'mono', bold: false, italic: false, underline: false, padding: 2 },
-  specifications: { fontSize: 10, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
-  custom_text: { fontSize: 10, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
-  location: { fontSize: 10, fontFamily: 'mono', bold: true, italic: false, underline: false, padding: 2 },
-  starting_price: { fontSize: 13, fontFamily: 'sans', bold: true, italic: false, underline: false, padding: 2 },
-  available_qty: { fontSize: 11, fontFamily: 'sans', bold: false, italic: false, underline: false, padding: 2 },
-  qr_code: { fontSize: 10, fontFamily: 'mono', bold: true, italic: false, underline: false, padding: 2, qrSize: 80 },
-};
-
-const FALLBACK_STYLE: LabelFieldStyle = {
-  fontSize: 10,
-  fontFamily: 'sans',
-  bold: false,
-  italic: false,
-  underline: false,
-  padding: 2,
-};
-
 const specKey = (name: string) => `spec:${name}`;
-const LABEL_CANVAS_WIDTH = LABEL_DOTS.width + 4;
-const LABEL_CANVAS_HEIGHT = LABEL_DOTS.height + 4;
-
-export function specDefaultPos(index: number) {
-  return { x: 16, y: 76 + index * 18 };
-}
+const LABEL_CANVAS_WIDTH = LABEL_DOTS.width;
+const LABEL_CANVAS_HEIGHT = LABEL_DOTS.height;
 
 export function resolveFieldStyle(key: string, styles?: LabelStyles): LabelFieldStyle {
-  const base = key.startsWith('spec:')
-    ? DEFAULT_FIELD_STYLE.specifications
-    : DEFAULT_FIELD_STYLE[key] || FALLBACK_STYLE;
-  return { ...base, ...(styles?.[key] || {}) };
+  return resolveLabelFieldStyle(key, styles);
 }
 
 function QrBox({ data, size }: { data: string; size: number }) {
@@ -129,24 +98,35 @@ function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFiel
       return <span style={textStyleCss(st)}>{item.brandName || '—'}</span>;
     case 'sku':
       return <span style={textStyleCss(st)}>{item.sku}</span>;
-    case 'custom_text':
-      return <span style={textStyleCss(st)}>{item.customText || 'Custom text'}</span>;
+    case 'category':
+      return <span style={textStyleCss(st)}>{item.categoryName || ''}</span>;
+    case 'subcategory':
+      return <span style={textStyleCss(st)}>{item.subcategoryName || ''}</span>;
     case 'location':
-      return <span style={textStyleCss(st)}>{item.location ? `Location: ${item.location}` : 'Location'}</span>;
+      return <span style={textStyleCss(st)}>{item.location || ''}</span>;
     case 'starting_price':
       return <span style={textStyleCss(st)}>Rs.{item.price ?? '—'}</span>;
     case 'available_qty':
       return <span style={textStyleCss(st)}>Qty:{item.qty ?? '—'}</span>;
     case 'qr_code': {
-      const qrPx = st.qrSize || 80;
+      const qrPx = getLabelQrSize(st.qrSize || 80, item.qrData?.length || 0, st.fontSize);
       return (
-        <div className="flex flex-col items-center">
+        <div className="flex flex-col items-center" style={{ width: qrPx }}>
           {item.qrData ? (
             <QrBox data={item.qrData} size={qrPx} />
           ) : (
             <div style={{ width: qrPx, height: qrPx }} className="border border-dashed border-gray-300 bg-white" />
           )}
-          <span style={{ ...textStyleCss(st), marginTop: '2px' }}>{item.qrData}</span>
+          <span
+            style={{
+              ...textStyleCss(st),
+              marginTop: '2px',
+              width: qrPx,
+              textAlign: 'center',
+            }}
+          >
+            {item.qrData}
+          </span>
         </div>
       );
     }
@@ -169,11 +149,27 @@ export function buildCanvasElements(
 
   for (const field of visibleFields) {
     if (field === 'specifications') continue;
+    if (field === 'custom_text') {
+      const customTexts = item.customTexts || (item.customText ? [item.customText] : []);
+      customTexts.forEach((text, index) => {
+        if (!text.trim()) return;
+        const key = `custom_text:${index}`;
+        const st = resolveFieldStyle(key, styles);
+        elements.push({
+          key,
+          label: `Custom text ${index + 1}`,
+          fallback: customTextDefaultPosition(index),
+          style: st,
+          content: <span style={textStyleCss(st)}>{text}</span>,
+        });
+      });
+      continue;
+    }
     const st = resolveFieldStyle(field, styles);
     elements.push({
       key: field,
       label: FIELD_LABEL[field],
-      fallback: DEFAULT_POS[field],
+      fallback: DEFAULT_LABEL_POSITIONS[field] || { x: 16, y: 16 },
       style: st,
       content: fieldContent(item, field, st),
     });
@@ -192,7 +188,7 @@ export function buildCanvasElements(
         elements.push({
           key,
           label: name,
-          fallback: specDefaultPos(i),
+          fallback: specDefaultPosition(i),
           style: st,
           content: (
             <span style={textStyleCss(st)}>
@@ -206,7 +202,7 @@ export function buildCanvasElements(
       elements.push({
         key: 'specifications',
         label: 'specifications',
-        fallback: DEFAULT_POS.specifications,
+        fallback: DEFAULT_LABEL_POSITIONS.specifications,
         style: st,
         content: <span style={textStyleCss(st)}>{item.specsText}</span>,
       });
@@ -244,12 +240,14 @@ export default function LabelDesigner({
     oy: number;
     elW: number;
     elH: number;
+    group?: Array<{ field: string; x: number; y: number; width: number; height: number }>;
   } | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const [canvasScale, setCanvasScale] = useState(1);
 
   const [selectedField, setSelectedField] = useState<string | null>(null);
   const [draggingField, setDraggingField] = useState<string | null>(null);
+  const [moveAllFields, setMoveAllFields] = useState(false);
   const [internalStyles, setInternalStyles] = useState<LabelStyles>({});
   const hydratedRef = useRef(false);
 
@@ -284,12 +282,20 @@ export default function LabelDesigner({
       const savedPos = localStorage.getItem(STORAGE_KEY_POS);
       if (savedPos && Object.keys(positions).length === 0) {
         const parsed = JSON.parse(savedPos);
-        if (parsed && typeof parsed === 'object') onPositionsChange(parsed);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.custom_text && !parsed['custom_text:0']) {
+            parsed['custom_text:0'] = parsed.custom_text;
+          }
+          onPositionsChange(parsed);
+        }
       }
       const savedStyles = localStorage.getItem(STORAGE_KEY_STYLES);
       if (savedStyles) {
         const parsed = JSON.parse(savedStyles);
         if (parsed && typeof parsed === 'object') {
+          if (parsed.custom_text && !parsed['custom_text:0']) {
+            parsed['custom_text:0'] = parsed.custom_text;
+          }
           restoreTimer = window.setTimeout(() => {
             setInternalStyles(parsed);
             onStylesChange?.(parsed);
@@ -335,6 +341,12 @@ export default function LabelDesigner({
       : elements[0]?.key || null;
 
   const activeElement = elements.find((e) => e.key === activeKey) || null;
+  const activeQrMinimum = activeElement?.key === 'qr_code'
+    ? getLabelQrSize(40, item.qrData?.length || 0, activeElement.style.fontSize)
+    : 40;
+  const activeQrSize = activeElement?.key === 'qr_code'
+    ? getLabelQrSize(activeElement.style.qrSize || 80, item.qrData?.length || 0, activeElement.style.fontSize)
+    : 80;
 
   const patchSelectedStyle = (patch: Partial<LabelFieldStyle>) => {
     if (!activeKey) return;
@@ -353,6 +365,20 @@ export default function LabelDesigner({
       const el = e.currentTarget;
       el.setPointerCapture?.(e.pointerId);
       const p = positions[key] || fallback;
+      const group = moveAllFields
+        ? elements.map((element) => {
+            const node = Array.from(
+              canvasContainerRef.current?.querySelectorAll<HTMLElement>('[data-label-field]') || []
+            ).find((candidate) => candidate.dataset.labelField === element.key);
+            const elementPosition = getPos(element);
+            return {
+              field: element.key,
+              ...elementPosition,
+              width: Math.max(node?.offsetWidth || 40, node?.scrollWidth || 40),
+              height: Math.max(node?.offsetHeight || 16, node?.scrollHeight || 16),
+            };
+          })
+        : undefined;
       dragRef.current = {
         field: key,
         startX: e.clientX,
@@ -361,6 +387,7 @@ export default function LabelDesigner({
         oy: p.y,
         elW: el.offsetWidth || 40,
         elH: el.offsetHeight || 16,
+        group,
       };
       setSelectedField(key);
       setDraggingField(key);
@@ -369,6 +396,24 @@ export default function LabelDesigner({
   const handleMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
+    if (d.group) {
+      const minX = Math.max(...d.group.map((field) => -field.x));
+      const maxX = Math.min(...d.group.map((field) => LABEL_DOTS.width - field.x - field.width));
+      const minY = Math.max(...d.group.map((field) => -field.y));
+      const maxY = Math.min(...d.group.map((field) => LABEL_DOTS.height - field.y - field.height));
+      const deltaX = minX <= maxX
+        ? clamp(Math.round((e.clientX - d.startX) / canvasScale), minX, maxX)
+        : 0;
+      const deltaY = minY <= maxY
+        ? clamp(Math.round((e.clientY - d.startY) / canvasScale), minY, maxY)
+        : 0;
+      const nextPositions = { ...positions };
+      d.group.forEach((field) => {
+        nextPositions[field.field] = { x: field.x + deltaX, y: field.y + deltaY };
+      });
+      onPositionsChange(nextPositions);
+      return;
+    }
     const nx = Math.round(clamp(d.ox + (e.clientX - d.startX) / canvasScale, 0, Math.max(0, LABEL_DOTS.width - d.elW)));
     const ny = Math.round(clamp(d.oy + (e.clientY - d.startY) / canvasScale, 0, Math.max(0, LABEL_DOTS.height - d.elH)));
     onPositionsChange({ ...positions, [d.field]: { x: nx, y: ny } });
@@ -412,6 +457,18 @@ export default function LabelDesigner({
         </label>
         <button
           type="button"
+          aria-pressed={moveAllFields}
+          onClick={() => setMoveAllFields((enabled) => !enabled)}
+          className={`rounded border px-2 py-1 font-medium ${
+            moveAllFields
+              ? 'border-blue-600 bg-blue-600 text-white'
+              : 'bg-white text-gray-700 hover:bg-gray-100'
+          }`}
+        >
+          {moveAllFields ? 'Move all: ON' : 'Move all fields'}
+        </button>
+        <button
+          type="button"
           onClick={handleReset}
           className="rounded border bg-white px-2 py-1 font-medium text-gray-700 hover:bg-gray-100"
         >
@@ -433,29 +490,32 @@ export default function LabelDesigner({
               <span className="font-medium text-gray-700">QR Size</span>
               <button
                 type="button"
+                disabled={activeQrSize <= activeQrMinimum}
                 className={stepBtn}
                 onClick={() =>
-                  patchSelectedStyle({ qrSize: clamp((activeElement.style.qrSize || 80) - 10, 40, 160) })
+                  patchSelectedStyle({ qrSize: clamp(activeQrSize - 25, activeQrMinimum, 150) })
                 }
               >
                 −
               </button>
               <input
                 type="number"
-                min={40}
-                max={160}
-                value={activeElement.style.qrSize || 80}
+                min={activeQrMinimum}
+                max={150}
+                step={25}
+                value={activeQrSize}
                 onChange={(e) => {
                   const n = parseInt(e.target.value, 10);
-                  if (!Number.isNaN(n)) patchSelectedStyle({ qrSize: clamp(n, 40, 160) });
+                  if (!Number.isNaN(n)) patchSelectedStyle({ qrSize: clamp(n, activeQrMinimum, 150) });
                 }}
                 className={numInput}
               />
               <button
                 type="button"
+                disabled={activeQrSize >= 150}
                 className={stepBtn}
                 onClick={() =>
-                  patchSelectedStyle({ qrSize: clamp((activeElement.style.qrSize || 80) + 10, 40, 160) })
+                  patchSelectedStyle({ qrSize: clamp(activeQrSize + 25, activeQrMinimum, 150) })
                 }
               >
                 +
@@ -562,16 +622,17 @@ export default function LabelDesigner({
       {/* Single interactive canvas (WYSIWYG — no duplicate preview) */}
       <div>
         <p className="mb-1 text-xs text-gray-500">
-          Label Canvas (click an item to style/resize · drag to move)
+          Label Canvas (click an item to style/resize · drag to move
+          {moveAllFields ? ' all visible fields together' : ''})
         </p>
         <div
           ref={canvasContainerRef}
-          className="mx-auto w-full max-w-[404px] overflow-hidden"
+          className="mx-auto w-full max-w-[400px] overflow-hidden"
           style={{ height: LABEL_CANVAS_HEIGHT * canvasScale }}
         >
           <div
             onPointerDown={() => setSelectedField(null)}
-            className="relative select-none overflow-hidden border-2 border-dashed border-gray-500 bg-white"
+            className="relative select-none overflow-hidden bg-white outline outline-2 outline-dashed outline-gray-500"
             style={{
               width: LABEL_DOTS.width,
               height: LABEL_DOTS.height,
@@ -604,10 +665,12 @@ export default function LabelDesigner({
           {elements.map((el) => {
             const p = getPos(el);
             const isSelected = activeKey === el.key;
-            const isDragging = draggingField === el.key;
+            const isDragging =
+              (moveAllFields && draggingField !== null) || draggingField === el.key;
             return (
               <div
                 key={el.key}
+                data-label-field={el.key}
                 onPointerDown={handleDown(el.key, el.fallback)}
                 onPointerMove={handleMove}
                 onPointerUp={handleUp}
@@ -662,7 +725,9 @@ export default function LabelDesigner({
             >
               <span>{el.label}</span>
               <span className="font-mono">
-                {el.key === 'qr_code' ? `${el.style.qrSize || 80}px` : `${el.style.fontSize}px`} · {p.x},{p.y}
+                {el.key === 'qr_code'
+                  ? `${getLabelQrSize(el.style.qrSize || 80, item.qrData?.length || 0, el.style.fontSize)} dots`
+                  : `${el.style.fontSize}px`} · {p.x},{p.y}
               </span>
             </button>
           );

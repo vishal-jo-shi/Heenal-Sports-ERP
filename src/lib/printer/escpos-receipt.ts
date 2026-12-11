@@ -32,8 +32,8 @@ export function buildEscPosReceipt(receipt: ReceiptPayload): string {
   for (const item of receipt.items) {
     const name = item.name.slice(0, 20).padEnd(20, ' ');
     const qty = String(item.qty).padStart(4, ' ');
-    const rate = item.price.toFixed(0).padStart(8, ' ');
-    const amt = (item.qty * item.price).toFixed(0).padStart(10, ' ');
+    const rate = item.price.toFixed(2).padStart(8, ' ');
+    const amt = (item.lineTotal ?? item.qty * item.price).toFixed(2).padStart(10, ' ');
     lines.push(`${name}${qty}${rate}${amt}\n`);
   }
 

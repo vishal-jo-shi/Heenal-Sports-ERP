@@ -30,6 +30,8 @@ export type LabelFieldKey =
   | 'brand_name'
   | 'sku'
   | 'specifications'
+  | 'category'
+  | 'subcategory'
   | 'custom_text'
   | 'location'
   | 'starting_price'
@@ -41,6 +43,8 @@ export const LABEL_FIELD_ORDER: LabelFieldKey[] = [
   'brand_name',
   'sku',
   'specifications',
+  'category',
+  'subcategory',
   'custom_text',
   'location',
   'starting_price',
@@ -61,7 +65,7 @@ export interface LabelFieldStyle {
   italic: boolean;
   underline: boolean;
   padding: number;       // px / dots around the element (0 to 16)
-  qrSize?: number;       // QR graphic size in dots (40 to 160), only for qr_code
+  qrSize?: number;       // Requested QR graphic size in dots; TSPL output uses 50 to 150-dot steps
 }
 
 // Keyed by field key (`product_name`, `qr_code`, `spec:size`, etc.)
@@ -75,7 +79,10 @@ export interface LabelDesignItem {
   specs?: Record<string, string>;
   enabledSpecKeys?: string[];
   specsText?: string;
+  categoryName?: string;
+  subcategoryName?: string;
   customText?: string;
+  customTexts?: string[];
   location?: string;
   price?: number | string;
   qty?: number | string;
@@ -97,6 +104,7 @@ export interface ReceiptLineItem {
   name: string;
   qty: number;
   price: number;
+  lineTotal?: number;
 }
 
 export interface ReceiptPayload {
