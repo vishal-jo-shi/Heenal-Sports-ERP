@@ -8,11 +8,15 @@ import {
   LabelStyles,
   LabelFieldStyle,
   LABEL_FIELD_ORDER,
+  LABEL_SIZE_MM,
 } from './types';
 import {
   customTextDefaultPosition,
   DEFAULT_LABEL_POSITIONS,
+  getLabelQrAvailableDots,
   getLabelQrSize,
+  getLabelQrModuleCount,
+  getLabelQrTextFontSize,
   mapLabelTsplFont,
   resolveLabelFieldStyle,
   specDefaultPosition,
@@ -57,7 +61,7 @@ export function buildLabelTspl(
   }
 
   const lines: string[] = [
-    'SIZE 50 mm, 25 mm',
+    `SIZE ${LABEL_SIZE_MM.width} mm, ${LABEL_SIZE_MM.height} mm`,
     'GAP 3 mm, 0 mm',
     'SPEED 3',
     'DENSITY 9',
@@ -124,18 +128,24 @@ export function buildLabelTspl(
     } else if (field === 'available_qty' && item.qty != null && item.qty !== '') {
       pushStyledText(lines, x, y, `Qty:${item.qty}`, st);
     } else if (field === 'qr_code' && item.qrData) {
-      const actualQrDots = getLabelQrSize(st.qrSize || 80, String(item.qrData).length, st.fontSize);
-      const cellWidth = actualQrDots / 25;
       const qrText = String(item.qrData).replace(/"/g, "'");
+      const availableDots = getLabelQrAvailableDots(pos, pad);
+      const actualQrDots = getLabelQrSize(st.qrSize || 80, qrText, availableDots);
+      const moduleCount = getLabelQrModuleCount(qrText);
+      const cellWidth = actualQrDots / moduleCount;
 
       lines.push(`QRCODE ${x},${y},M,${cellWidth},A,0,"${qrText}"`);
 
       // Center numeric ID directly below QR code using selected ID font size & bold/underline
-      const { charW, xm } = mapLabelTsplFont(st.fontSize);
+      const qrTextStyle = {
+        ...st,
+        fontSize: getLabelQrTextFontSize(st.fontSize, actualQrDots, qrText.length),
+      };
+      const { charW, xm } = mapLabelTsplFont(qrTextStyle.fontSize);
       const textWidthDots = qrText.length * charW * xm;
       const centeredTextX = Math.max(0, Math.round(x + (actualQrDots - textWidthDots) / 2));
       const textY = y + actualQrDots + 3;
-      pushStyledText(lines, centeredTextX, textY, qrText, st);
+      pushStyledText(lines, centeredTextX, textY, qrText, qrTextStyle);
     }
   }
 
@@ -149,7 +159,7 @@ export function buildSingleTsplLabel(item: LabelItem, layout: LabelLayout = DEFA
   const copies = Math.max(1, item.copies || 1);
 
   return [
-    'SIZE 50 mm, 25 mm',
+    `SIZE ${LABEL_SIZE_MM.width} mm, ${LABEL_SIZE_MM.height} mm`,
     'GAP 3 mm, 0 mm',
     'SPEED 3',
     'DENSITY 9',

@@ -640,7 +640,7 @@ export default function QrLabelGeneratorPage() {
         <div>
           <h1 className="text-2xl font-black text-blue-600 tracking-tight">QR Label Generator</h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            50×25mm labels · Real printer detection (Bluetooth/USB/Network) · Receipt default, Label secondary
+            2×1 in labels · Real printer detection (Bluetooth/USB/Network) · Receipt default, Label secondary
           </p>
         </div>
         <button onClick={() => router.push('/')} className="rounded-lg border px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">
@@ -811,11 +811,11 @@ export default function QrLabelGeneratorPage() {
             <>
               <div className="bg-white border rounded-xl p-4 shadow-2xs">
                 <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-3 flex items-center justify-between">
-                  Label Designer (50×25mm)
+                  Label Designer (2×1 in)
                   <div className="flex gap-2">
                     <select value={labelOrientation} onChange={e => setLabelOrientation(e.target.value)} className="text-xs rounded border px-2 py-1 bg-gray-50">
-                      <option value="landscape">Landscape (50×25mm)</option>
-                      <option value="portrait">Portrait (25×50mm)</option>
+                      <option value="landscape">Landscape (2×1 in)</option>
+                      <option value="portrait">Portrait (1×2 in)</option>
                     </select>
                     <select value={previewMode} onChange={e => setPreviewMode(e.target.value)} className="text-xs rounded border px-2 py-1 bg-gray-50">
                       <option value="label">Label Preview</option>

@@ -153,7 +153,7 @@ export default function PrinterModal({
                 : 'bg-gray-50 text-gray-700 border-gray-300'
             }`}
           >
-            Label Mode (50×25mm)
+            Label Mode (2×1 in)
           </button>
           <button
             type="button"

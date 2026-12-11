@@ -143,6 +143,14 @@ const schemaQuery = `
         ADD CONSTRAINT app_user_roles_role_check
         CHECK (role IN ('admin', 'manager'));
 
+    CREATE TABLE IF NOT EXISTS label_design_settings (
+        user_email VARCHAR(254) PRIMARY KEY,
+        positions JSONB NOT NULL DEFAULT '{}'::jsonb,
+        styles JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CHECK (user_email = LOWER(BTRIM(user_email)))
+    );
+
     CREATE TABLE IF NOT EXISTS brand_master (
         id SERIAL PRIMARY KEY,
         brand_name VARCHAR(150) NOT NULL,

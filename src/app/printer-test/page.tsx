@@ -50,7 +50,7 @@ export default function PrinterTestPage() {
           <div>
             <h1 className="text-2xl font-black text-blue-600">Printer Module Test</h1>
             <p className="text-xs text-gray-500 mt-1">
-              Standalone test for PeriPeri 3&quot; label (50×25mm TSPL) + receipt (80mm ESC/POS).
+              Standalone test for PeriPeri 3&quot; label (2×1 in TSPL) + receipt (80mm ESC/POS).
               Not connected to inventory/invoice yet.
             </p>
           </div>

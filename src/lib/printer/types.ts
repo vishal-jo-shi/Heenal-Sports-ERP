@@ -9,8 +9,8 @@ export interface LabelItem {
   copies?: number; // For printing multiple labels of the same batch
 }
 
-// X/Y positions in printer dots (203 DPI, 8 dots/mm). Origin (0,0) is the
-// TOP-LEFT corner of the 50mm x 25mm label (400 x 200 dots).
+// X/Y positions in printer dots (203 DPI, approximately 8 dots/mm). Origin
+// (0,0) is the TOP-LEFT corner of the 2in x 1in label.
 export interface LabelLayout {
   nameX: number;
   nameY: number;
@@ -22,7 +22,8 @@ export interface LabelLayout {
   mrpY: number;
 }
 
-export const LABEL_DOTS = { width: 400, height: 200 }; // 50mm x 25mm @ 203 DPI
+export const LABEL_SIZE_MM = { width: 50.8, height: 25.4 };
+export const LABEL_DOTS = { width: 406, height: 203 }; // 2in x 1in @ 203 DPI
 
 // Fields that can be placed on the movable label canvas.
 export type LabelFieldKey =

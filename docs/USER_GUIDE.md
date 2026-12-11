@@ -220,11 +220,16 @@ variation QR stickers. The sticker controls let the administrator choose
 which item details to include, add multiple custom text lines, and select
 category, subcategory, and a sub-location code. The location prints as the
 code alone, without a "Location:" prefix. Each text line and detail can be
-styled and positioned on the 50×25mm canvas; those coordinates are shared by
-the Bluetooth TSPL output and browser-print fallback. The canvas scales to fit
-narrow mobile screens. To correct a consistent printer alignment offset, turn
-on **Move all fields** and drag any visible field; all visible fields move
-together while keeping their spacing and staying within the label.
+styled and positioned on the 2×1-inch canvas (50.8×25.4mm); those coordinates
+are shared by the Bluetooth TSPL output and browser-print fallback. The canvas
+scales to fit narrow mobile screens without changing print positions. QR size
+limits are independent of screen size and ID font size; the ID is reduced to
+fit beneath its QR code when necessary. Layout and style changes sync to the
+signed-in account; use **Sync layout** on the first device to share its existing
+design, then sign in to the same account on the other device. To correct a
+consistent printer alignment offset, turn on **Move all fields** and drag any
+visible field; all visible fields move together while keeping their spacing
+and staying within the label.
 
 Managers see in-stock items in the variation-wise view, without cost, MRP,
 supplier, or batch purchasing details. Their dashboard is read-only. Managers

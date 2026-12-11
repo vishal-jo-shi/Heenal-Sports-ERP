@@ -24,7 +24,7 @@ export interface ConnectedPrinter {
 // Raw binary commands for PeriPeri 3-inch (20-80mm) Bluetooth/USB thermal printers
 export function getModeSwitchPayload(mode: PrinterMode): string {
   if (mode === 'LABEL') {
-    // Switch to TSPL Label Mode + auto-detect 50x25mm sticker gap
+    // Switch to TSPL Label Mode + auto-detect the sticker gap
     return '\x1F\x1B\x1F\xFC\x01\x02\x03\x33\r\nGAPDETECT\r\n';
   }
   // Switch to ESC/POS Receipt Mode

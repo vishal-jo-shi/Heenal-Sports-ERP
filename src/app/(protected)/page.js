@@ -955,7 +955,7 @@ export default function Dashboard() {
                   </div>
                   {selectedQrRow && (
                     <div className="mt-3 border-t pt-3">
-                      <h3 className="mb-2 text-xs font-bold text-gray-700">Label layout (drag to move · 50×25mm)</h3>
+                      <h3 className="mb-2 text-xs font-bold text-gray-700">Label layout (drag to move · 2×1 in)</h3>
                       <LabelDesigner
                         item={{
                           productName: qrItem?.product_name || '',

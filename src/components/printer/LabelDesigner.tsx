@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import QRCode from 'qrcode';
 import {
   LabelDesignItem,
@@ -15,7 +15,12 @@ import {
 import {
   DEFAULT_LABEL_POSITIONS,
   customTextDefaultPosition,
+  getLabelQrAvailableDots,
+  getLabelQrMinimum,
+  getLabelQrMaximum,
   getLabelQrSize,
+  getLabelQrTextFontSize,
+  getLabelQrModuleCount,
   resolveLabelFieldStyle,
   specDefaultPosition,
 } from '@/lib/printer/label-layout';
@@ -90,7 +95,12 @@ function textStyleCss(st: LabelFieldStyle): React.CSSProperties {
   };
 }
 
-function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFieldStyle): React.ReactNode {
+function fieldContent(
+  item: LabelDesignItem,
+  field: LabelFieldKey,
+  st: LabelFieldStyle,
+  qrMaximumDots = 150
+): React.ReactNode {
   switch (field) {
     case 'product_name':
       return <span style={textStyleCss(st)}>{item.productName}</span>;
@@ -109,7 +119,12 @@ function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFiel
     case 'available_qty':
       return <span style={textStyleCss(st)}>Qty:{item.qty ?? '—'}</span>;
     case 'qr_code': {
-      const qrPx = getLabelQrSize(st.qrSize || 80, item.qrData?.length || 0, st.fontSize);
+      const qrTextLength = item.qrData?.length || 0;
+      const qrPx = getLabelQrSize(st.qrSize || 80, item.qrData || '', qrMaximumDots);
+      const qrTextStyle = {
+        ...st,
+        fontSize: getLabelQrTextFontSize(st.fontSize, qrPx, qrTextLength),
+      };
       return (
         <div className="flex flex-col items-center" style={{ width: qrPx }}>
           {item.qrData ? (
@@ -119,7 +134,7 @@ function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFiel
           )}
           <span
             style={{
-              ...textStyleCss(st),
+              ...textStyleCss(qrTextStyle),
               marginTop: '2px',
               width: qrPx,
               textAlign: 'center',
@@ -142,7 +157,8 @@ function fieldContent(item: LabelDesignItem, field: LabelFieldKey, st: LabelFiel
 export function buildCanvasElements(
   item: LabelDesignItem,
   enabledFields: LabelFieldKey[],
-  styles?: LabelStyles
+  styles?: LabelStyles,
+  positions: LabelPositions = {}
 ): CanvasElement[] {
   const elements: CanvasElement[] = [];
   const visibleFields = LABEL_FIELD_ORDER.filter((f) => enabledFields.includes(f));
@@ -166,12 +182,17 @@ export function buildCanvasElements(
       continue;
     }
     const st = resolveFieldStyle(field, styles);
+    const position = positions[field] || DEFAULT_LABEL_POSITIONS[field] || { x: 16, y: 16 };
+    const qrMaximumDots =
+      field === 'qr_code'
+        ? getLabelQrAvailableDots(position, st.padding ?? 2)
+        : 150;
     elements.push({
       key: field,
       label: FIELD_LABEL[field],
       fallback: DEFAULT_LABEL_POSITIONS[field] || { x: 16, y: 16 },
       style: st,
-      content: fieldContent(item, field, st),
+      content: fieldContent(item, field, st, qrMaximumDots),
     });
   }
 
@@ -250,8 +271,14 @@ export default function LabelDesigner({
   const [moveAllFields, setMoveAllFields] = useState(false);
   const [internalStyles, setInternalStyles] = useState<LabelStyles>({});
   const hydratedRef = useRef(false);
+  const accountSettingsLoadedRef = useRef(false);
+  const accountSettingsSignatureRef = useRef<string | null>(null);
+  const accountSaveTimerRef = useRef<number | null>(null);
+  const [accountSyncStatus, setAccountSyncStatus] = useState('Loading account layout…');
+  const [accountSyncing, setAccountSyncing] = useState(false);
 
   const activeStyles = controlledStyles ?? internalStyles;
+  const currentSettingsRef = useRef({ positions, styles: activeStyles });
 
   useEffect(() => {
     const container = canvasContainerRef.current;
@@ -265,12 +292,51 @@ export default function LabelDesigner({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    currentSettingsRef.current = { positions, styles: activeStyles };
+  }, [positions, activeStyles]);
+
   const updateStyles = (next: LabelStyles) => {
     if (!controlledStyles) setInternalStyles(next);
     onStylesChange?.(next);
     try {
       localStorage.setItem(STORAGE_KEY_STYLES, JSON.stringify(next));
     } catch {}
+  };
+
+  const saveLayoutToAccount = useCallback(async (nextPositions: LabelPositions, nextStyles: LabelStyles) => {
+    setAccountSyncing(true);
+    setAccountSyncStatus('Syncing layout…');
+    try {
+      const response = await fetch('/api/label-design-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ positions: nextPositions, styles: nextStyles }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'The layout could not be synced.');
+      }
+      accountSettingsSignatureRef.current = JSON.stringify({
+        positions: nextPositions,
+        styles: nextStyles,
+      });
+      setAccountSyncStatus('Layout synced to your account');
+    } catch (error) {
+      setAccountSyncStatus(
+        `Sync failed: ${error instanceof Error ? error.message : 'Please try again.'}`
+      );
+    } finally {
+      setAccountSyncing(false);
+    }
+  }, []);
+
+  const handleAccountSync = () => {
+    if (accountSaveTimerRef.current !== null) {
+      window.clearTimeout(accountSaveTimerRef.current);
+      accountSaveTimerRef.current = null;
+    }
+    void saveLayoutToAccount(positions, activeStyles);
   };
 
   // Restore saved positions, styles, and copies on mount
@@ -314,6 +380,55 @@ export default function LabelDesigner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadAccountLayout = async () => {
+      try {
+        const response = await fetch('/api/label-design-settings', { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || 'The account layout could not be loaded.');
+        }
+        if (cancelled) return;
+
+        accountSettingsLoadedRef.current = true;
+        if (result.settings) {
+          const accountPositions = result.settings.positions as LabelPositions;
+          const accountStyles = result.settings.styles as LabelStyles;
+          accountSettingsSignatureRef.current = JSON.stringify({
+            positions: accountPositions,
+            styles: accountStyles,
+          });
+          onPositionsChange(accountPositions);
+          if (!controlledStyles) setInternalStyles(accountStyles);
+          onStylesChange?.(accountStyles);
+          try {
+            localStorage.setItem(STORAGE_KEY_POS, JSON.stringify(accountPositions));
+            localStorage.setItem(STORAGE_KEY_STYLES, JSON.stringify(accountStyles));
+          } catch {}
+          setAccountSyncStatus('Loaded layout from your account');
+        } else {
+          accountSettingsSignatureRef.current = JSON.stringify(currentSettingsRef.current);
+          setAccountSyncStatus('Not synced yet — use Sync layout to share with your devices');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setAccountSyncStatus(
+            `Account sync unavailable: ${error instanceof Error ? error.message : 'Using this device only.'}`
+          );
+        }
+      }
+    };
+
+    void loadAccountLayout();
+    return () => {
+      cancelled = true;
+    };
+  // The account layout is read once per designer mount; controlledStyles changes
+  // when this effect applies the returned account settings.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onPositionsChange, onStylesChange]);
+
   // Persist positions & copies whenever they change
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -323,6 +438,24 @@ export default function LabelDesigner({
   }, [positions]);
 
   useEffect(() => {
+    if (!hydratedRef.current || !accountSettingsLoadedRef.current) return undefined;
+    const signature = JSON.stringify({ positions, styles: activeStyles });
+    if (signature === accountSettingsSignatureRef.current) return undefined;
+    if (accountSaveTimerRef.current !== null) {
+      window.clearTimeout(accountSaveTimerRef.current);
+    }
+    accountSaveTimerRef.current = window.setTimeout(() => {
+      void saveLayoutToAccount(positions, activeStyles);
+    }, 700);
+    return () => {
+      if (accountSaveTimerRef.current !== null) {
+        window.clearTimeout(accountSaveTimerRef.current);
+        accountSaveTimerRef.current = null;
+      }
+    };
+  }, [positions, activeStyles, saveLayoutToAccount]);
+
+  useEffect(() => {
     if (!hydratedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEY_COPIES, String(copies));
@@ -330,7 +463,7 @@ export default function LabelDesigner({
   }, [copies]);
 
   // Single source of truth: same element list used by the LabelPreview
-  const elements = buildCanvasElements(item, enabledFields, activeStyles);
+  const elements = buildCanvasElements(item, enabledFields, activeStyles, positions);
 
   const getPos = (el: CanvasElement) => positions[el.key] || el.fallback;
 
@@ -341,12 +474,24 @@ export default function LabelDesigner({
       : elements[0]?.key || null;
 
   const activeElement = elements.find((e) => e.key === activeKey) || null;
+  const activeQrMaxDots = activeElement?.key === 'qr_code'
+    ? getLabelQrAvailableDots(
+        positions[activeElement.key] || activeElement.fallback,
+        activeElement.style.padding ?? 2
+      )
+    : 150;
   const activeQrMinimum = activeElement?.key === 'qr_code'
-    ? getLabelQrSize(40, item.qrData?.length || 0, activeElement.style.fontSize)
+    ? getLabelQrMinimum(item.qrData || '', activeQrMaxDots)
     : 40;
   const activeQrSize = activeElement?.key === 'qr_code'
-    ? getLabelQrSize(activeElement.style.qrSize || 80, item.qrData?.length || 0, activeElement.style.fontSize)
+    ? getLabelQrSize(activeElement.style.qrSize || 80, item.qrData || '', activeQrMaxDots)
     : 80;
+  const activeQrMaximum = activeElement?.key === 'qr_code'
+    ? getLabelQrMaximum(item.qrData || '', activeQrMaxDots)
+    : 150;
+  const activeFontSize = activeElement?.key === 'qr_code'
+    ? getLabelQrTextFontSize(activeElement.style.fontSize, activeQrSize, item.qrData?.length || 0)
+    : activeElement?.style.fontSize || 10;
 
   const patchSelectedStyle = (patch: Partial<LabelFieldStyle>) => {
     if (!activeKey) return;
@@ -469,13 +614,22 @@ export default function LabelDesigner({
         </button>
         <button
           type="button"
+          onClick={handleAccountSync}
+          disabled={accountSyncing}
+          className="rounded border bg-white px-2 py-1 font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+        >
+          {accountSyncing ? 'Syncing…' : 'Sync layout'}
+        </button>
+        <button
+          type="button"
           onClick={handleReset}
           className="rounded border bg-white px-2 py-1 font-medium text-gray-700 hover:bg-gray-100"
         >
           Reset Layout &amp; Styles
         </button>
-        <span className="text-gray-500">Auto-saved · 400×200 dots (50×25mm)</span>
+        <span className="text-gray-500">Auto-saved · 406×203 dots (2×1 in / 50.8×25.4mm)</span>
       </div>
+      <p className="text-xs text-gray-500" role="status">{accountSyncStatus}</p>
 
       {/* Element style & size toolbar */}
       {activeElement && (
@@ -493,7 +647,13 @@ export default function LabelDesigner({
                 disabled={activeQrSize <= activeQrMinimum}
                 className={stepBtn}
                 onClick={() =>
-                  patchSelectedStyle({ qrSize: clamp(activeQrSize - 25, activeQrMinimum, 150) })
+                  patchSelectedStyle({
+                    qrSize: clamp(
+                      activeQrSize - getLabelQrModuleCount(item.qrData || ''),
+                      activeQrMinimum,
+                      activeQrMaximum
+                    ),
+                  })
                 }
               >
                 −
@@ -501,21 +661,29 @@ export default function LabelDesigner({
               <input
                 type="number"
                 min={activeQrMinimum}
-                max={150}
-                step={25}
+                max={activeQrMaximum}
+                step={getLabelQrModuleCount(item.qrData || '')}
                 value={activeQrSize}
                 onChange={(e) => {
                   const n = parseInt(e.target.value, 10);
-                  if (!Number.isNaN(n)) patchSelectedStyle({ qrSize: clamp(n, activeQrMinimum, 150) });
+                  if (!Number.isNaN(n)) {
+                    patchSelectedStyle({ qrSize: clamp(n, activeQrMinimum, activeQrMaximum) });
+                  }
                 }}
                 className={numInput}
               />
               <button
                 type="button"
-                disabled={activeQrSize >= 150}
+                disabled={activeQrSize >= activeQrMaximum}
                 className={stepBtn}
                 onClick={() =>
-                  patchSelectedStyle({ qrSize: clamp(activeQrSize + 25, activeQrMinimum, 150) })
+                  patchSelectedStyle({
+                    qrSize: clamp(
+                      activeQrSize + getLabelQrModuleCount(item.qrData || ''),
+                      activeQrMinimum,
+                      activeQrMaximum
+                    ),
+                  })
                 }
               >
                 +
@@ -531,7 +699,7 @@ export default function LabelDesigner({
             <button
               type="button"
               className={stepBtn}
-              onClick={() => patchSelectedStyle({ fontSize: clamp(activeElement.style.fontSize - 1, 6, 40) })}
+              onClick={() => patchSelectedStyle({ fontSize: clamp(activeFontSize - 1, 6, 40) })}
             >
               −
             </button>
@@ -539,7 +707,7 @@ export default function LabelDesigner({
               type="number"
               min={6}
               max={40}
-              value={activeElement.style.fontSize}
+              value={activeFontSize}
               onChange={(e) => {
                 const n = parseInt(e.target.value, 10);
                 if (!Number.isNaN(n)) patchSelectedStyle({ fontSize: clamp(n, 6, 40) });
@@ -549,7 +717,7 @@ export default function LabelDesigner({
             <button
               type="button"
               className={stepBtn}
-              onClick={() => patchSelectedStyle({ fontSize: clamp(activeElement.style.fontSize + 1, 6, 40) })}
+              onClick={() => patchSelectedStyle({ fontSize: clamp(activeFontSize + 1, 6, 40) })}
             >
               +
             </button>
@@ -627,7 +795,7 @@ export default function LabelDesigner({
         </p>
         <div
           ref={canvasContainerRef}
-          className="mx-auto w-full max-w-[400px] overflow-hidden"
+          className="mx-auto w-full max-w-[406px] overflow-hidden"
           style={{ height: LABEL_CANVAS_HEIGHT * canvasScale }}
         >
           <div
@@ -726,7 +894,14 @@ export default function LabelDesigner({
               <span>{el.label}</span>
               <span className="font-mono">
                 {el.key === 'qr_code'
-                  ? `${getLabelQrSize(el.style.qrSize || 80, item.qrData?.length || 0, el.style.fontSize)} dots`
+                  ? `${getLabelQrSize(
+                      el.style.qrSize || 80,
+                      item.qrData || '',
+                      getLabelQrAvailableDots(
+                        positions[el.key] || el.fallback,
+                        el.style.padding ?? 2
+                      )
+                    )} dots`
                   : `${el.style.fontSize}px`} · {p.x},{p.y}
               </span>
             </button>

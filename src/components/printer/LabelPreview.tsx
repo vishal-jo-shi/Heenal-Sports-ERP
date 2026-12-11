@@ -6,6 +6,7 @@ import {
   LabelPositions,
   LabelStyles,
   LABEL_DOTS,
+  LABEL_SIZE_MM,
   LABEL_FIELD_ORDER,
 } from '@/lib/printer/types';
 import { buildCanvasElements } from './LabelDesigner';
@@ -28,19 +29,19 @@ export default function LabelPreview({
   width = 280,
   physicalSize = false,
 }: LabelPreviewProps) {
-  const scale = physicalSize ? (50 / 25.4 * 96) / LABEL_DOTS.width : width / LABEL_DOTS.width;
-  const height = physicalSize ? '25mm' : `${Math.round(LABEL_DOTS.height * scale)}px`;
-  const elements = buildCanvasElements(item, enabledFields, styles);
+  const scale = physicalSize ? (2 * 96) / LABEL_DOTS.width : width / LABEL_DOTS.width;
+  const height = physicalSize ? `${LABEL_SIZE_MM.height}mm` : `${Math.round(LABEL_DOTS.height * scale)}px`;
+  const elements = buildCanvasElements(item, enabledFields, styles, positions);
 
   return (
-    /* Outer wrapper enforces exact 2:1 aspect ratio (50mm x 25mm) */
+    /* Physical preview uses the same 2 x 1 inch stock size as TSPL output. */
     <div
-      style={{ width: physicalSize ? '50mm' : `${width}px`, height }}
+      style={{ width: physicalSize ? `${LABEL_SIZE_MM.width}mm` : `${width}px`, height }}
       className={`relative overflow-hidden select-none ${
         physicalSize ? 'bg-white' : 'rounded border border-gray-300 bg-white shadow-sm'
       }`}
     >
-      {/* Inner 400x200 dot canvas scaled down proportionally so coordinates match 1:1 */}
+      {/* Inner printer-dot canvas scales proportionally; positions stay in print dots. */}
       <div
         style={{
           width: `${LABEL_DOTS.width}px`,

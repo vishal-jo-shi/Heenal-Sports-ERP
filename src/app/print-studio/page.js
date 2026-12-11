@@ -157,7 +157,7 @@ export default function PrintStudioPage() {
         <div>
           <h1 className="text-2xl font-black text-blue-600 tracking-tight">Print Studio</h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            Design and print QR code labels (50×25mm TSPL) or receipts (80mm ESC/POS) via PeriPeri printer.
+            Design and print QR code labels (2×1 in TSPL) or receipts (80mm ESC/POS) via PeriPeri printer.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -194,7 +194,7 @@ export default function PrintStudioPage() {
           >
             <QrCode className="w-5 h-5" />
             <span>QR Label Mode (TSPL)</span>
-            <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">50×25mm</span>
+            <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded">2×1 in</span>
           </button>
           <button
             type="button"
@@ -219,7 +219,7 @@ export default function PrintStudioPage() {
           <div className="bg-white border rounded-xl p-4 shadow-2xs space-y-4">
             <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 flex items-center gap-2">
               <QrCode className="w-4 h-4" />
-              QR Label Designer (50×25mm TSPL)
+              QR Label Designer (2×1 in TSPL)
             </h3>
 
             <div className="space-y-3">
@@ -277,15 +277,15 @@ export default function PrintStudioPage() {
           <div className="bg-white border rounded-xl p-4 shadow-2xs">
             <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-4 flex items-center gap-2">
               <span className="w-4 h-4" style={{background:'linear-gradient(45deg,currentColor,currentColor)',mask:'url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 22%22 fill=%22currentColor%22)%3Cpath d=%22M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 16H6V5h12v14z%22/%3E%3C/svg%3E")'}} />
-              Live Preview (50×25mm @ 96 DPI)
+              Live Preview (2×1 in @ 96 DPI)
             </h3>
             <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 bg-gray-50 relative">
-              {/* Preview container: 50mm × 25mm = ~189px × ~94px at 96 DPI */}
+              {/* Preview container: 2in × 1in = 192px × 96px at 96 DPI */}
               <div
                 className="relative mx-auto border border-gray-400 bg-white shadow-inner"
                 style={{
-                  width: `${50 * MM_TO_PX}px`,
-                  height: `${25 * MM_TO_PX}px`,
+                  width: `${50.8 * MM_TO_PX}px`,
+                  height: `${25.4 * MM_TO_PX}px`,
                   position: 'relative',
                 }}
               >
@@ -325,14 +325,14 @@ export default function PrintStudioPage() {
 
                 {/* Dimensions label */}
                 <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[5px] text-gray-400">
-                  50mm × 25mm
+                  2in × 1in
                 </div>
               </div>
             </div>
 
             <div className="mt-4 text-center">
               <span className="text-[10px] text-gray-500">
-                Preview rendered at 96 DPI (1mm = 3.78px). Actual print size: 50mm × 25mm.
+                Preview rendered at 96 DPI (1mm = 3.78px). Actual print size: 2in × 1in (50.8×25.4mm).
                 TSPL QRCODE command will be used for native QR rendering on printer.
               </span>
             </div>

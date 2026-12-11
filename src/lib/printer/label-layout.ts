@@ -1,4 +1,5 @@
-import { LabelFieldStyle, LabelPositions, LabelStyles } from './types';
+import QRCode from 'qrcode';
+import { LABEL_DOTS, LabelFieldStyle, LabelPositions, LabelStyles } from './types';
 
 export const DEFAULT_LABEL_POSITIONS: LabelPositions = {
   product_name: { x: 16, y: 12 },
@@ -49,12 +50,53 @@ export function mapLabelTsplFont(fontSize: number) {
   return { font: '2', xm: 2, ym: 2, charW: 24, charH: 40 };
 }
 
-export function getLabelQrSize(requestedSize: number, qrTextLength: number, fontSize: number) {
-  const { charW, xm } = mapLabelTsplFont(fontSize);
-  const requiredTextWidth = qrTextLength * charW * xm;
-  const requestedCellWidth = Math.round(requestedSize / 25);
-  const requiredCellWidth = Math.ceil(requiredTextWidth / 25);
-  return Math.min(6, Math.max(2, requestedCellWidth, requiredCellWidth)) * 25;
+export function getLabelQrModuleCount(qrText: string) {
+  return qrText ? QRCode.create(qrText, { errorCorrectionLevel: 'M' }).modules.size : 21;
+}
+
+export function getLabelQrAvailableDots(position: { x: number; y: number }, padding: number) {
+  const x = position.x + padding;
+  const y = position.y + padding;
+  const qrTextHeight = mapLabelTsplFont(10).charH;
+  return Math.max(
+    0,
+    Math.min(
+      LABEL_DOTS.width - x,
+      LABEL_DOTS.height - y - 3 - qrTextHeight
+    )
+  );
+}
+
+export function getLabelQrMinimum(qrText: string, maximumDots: number) {
+  const moduleCount = getLabelQrModuleCount(qrText);
+  const maximumModuleWidth = Math.min(6, Math.max(1, Math.floor(maximumDots / moduleCount)));
+  const requiredModuleWidth = Math.ceil((qrText.length * mapLabelTsplFont(10).charW) / moduleCount);
+  const moduleWidth = Math.min(maximumModuleWidth, Math.max(1, requiredModuleWidth));
+  return moduleWidth * moduleCount;
+}
+
+export function getLabelQrMaximum(qrText: string, maximumDots: number) {
+  const moduleCount = getLabelQrModuleCount(qrText);
+  return Math.min(6, Math.max(1, Math.floor(maximumDots / moduleCount))) * moduleCount;
+}
+
+export function getLabelQrSize(requestedSize: number, qrText: string, maximumDots: number) {
+  const moduleCount = getLabelQrModuleCount(qrText);
+  const maximumModuleWidth = Math.min(6, Math.max(1, Math.floor(maximumDots / moduleCount)));
+  const minimumDots = getLabelQrMinimum(qrText, maximumDots);
+  const minimumModuleWidth = Math.ceil(minimumDots / moduleCount);
+  const requestedModuleWidth = Math.round(requestedSize / moduleCount);
+  const moduleWidth = Math.min(maximumModuleWidth, Math.max(minimumModuleWidth, requestedModuleWidth));
+  return moduleWidth * moduleCount;
+}
+
+export function getLabelQrTextFontSize(fontSize: number, qrSize: number, qrTextLength: number) {
+  const availableCharWidth = qrTextLength > 0 ? qrSize / qrTextLength : qrSize;
+  const requestedFont = mapLabelTsplFont(fontSize);
+  if (requestedFont.charW * requestedFont.xm <= availableCharWidth) return fontSize;
+
+  if (mapLabelTsplFont(11).charW <= availableCharWidth) return Math.min(fontSize, 11);
+  return 10;
 }
 
 export function resolveLabelFieldStyle(key: string, styles?: LabelStyles): LabelFieldStyle {

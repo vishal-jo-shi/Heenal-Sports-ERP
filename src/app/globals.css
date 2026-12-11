@@ -59,14 +59,14 @@ textarea:focus-visible {
 }
 
 @page qr-sticker {
-  size: 50mm 25mm;
+  size: 50.8mm 25.4mm;
   margin: 0;
 }
 
 .qr-sticker {
   box-sizing: border-box;
-  width: 50mm;
-  height: 25mm;
+  width: 50.8mm;
+  height: 25.4mm;
   max-width: 100%;
   gap: 1.2mm;
   overflow: hidden;
@@ -75,7 +75,7 @@ textarea:focus-visible {
 }
 
 .qr-sticker-copy {
-  max-height: 22.6mm;
+  max-height: 23mm;
   overflow: hidden;
   font-size: 6.5pt;
   line-height: 1.1;
@@ -139,8 +139,8 @@ textarea:focus-visible {
 
     .qr-tspl-print {
       box-sizing: border-box;
-      width: 50mm;
-      height: 25mm;
+      width: 50.8mm;
+      height: 25.4mm;
       overflow: hidden;
       page: qr-sticker;
       break-after: page;
